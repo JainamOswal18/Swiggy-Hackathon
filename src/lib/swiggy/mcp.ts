@@ -1,8 +1,10 @@
 import "server-only";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { getAccessToken } from "./auth";
-import { swiggyBase } from "./config";
+import { isInProcess, swiggyBase } from "./config";
+import { buildStubServer } from "./stub";
 
 export type SwiggyServer = "food" | "im";
 
@@ -16,6 +18,12 @@ const clients = new Map<string, Promise<Client>>();
 
 async function connect(server: SwiggyServer, token: string) {
   const client = new Client({ name: "club-event-planner", version: "0.1.0" });
+  if (isInProcess()) {
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await buildStubServer(server).connect(serverSide);
+    await client.connect(clientSide);
+    return client;
+  }
   const transport = new StreamableHTTPClientTransport(new URL(`${swiggyBase()}/${server}`), {
     requestInit: { headers: { Authorization: `Bearer ${token}` } },
   });

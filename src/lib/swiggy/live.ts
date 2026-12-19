@@ -43,7 +43,7 @@ const SUPPLY_QUERIES: { query: string; match: RegExp; name: string; emoji: strin
 ];
 
 const CACHE_TTL = 30 * 60 * 1000;
-const SNAPSHOT = path.join(process.cwd(), ".swiggy", "snapshot.json");
+const SNAPSHOT = path.join(process.env.VERCEL ? "/tmp" : process.cwd(), ".swiggy", "snapshot.json");
 let memo: { at: number; restaurants: Restaurant[]; supplies: Product[] } | null = null;
 
 /* ---------- loose readers (the docs give field names, not full shapes) ---------- */
@@ -290,8 +290,10 @@ export async function loadLive(): Promise<{ restaurants: Restaurant[]; supplies:
     const supplies = await searchSupplies();
     if (restaurants.length === 0) throw new Error("No open restaurants with menus found");
     memo = { at: Date.now(), restaurants, supplies };
-    await mkdir(path.dirname(SNAPSHOT), { recursive: true });
-    await writeFile(SNAPSHOT, JSON.stringify(memo, null, 2));
+    // Best effort: a read-only disk must not fail the plan.
+    await mkdir(path.dirname(SNAPSHOT), { recursive: true })
+      .then(() => writeFile(SNAPSHOT, JSON.stringify(memo, null, 2)))
+      .catch((err) => console.warn("Snapshot not saved:", err));
     return { ...structuredClone(memo), replay: false };
   } catch (err) {
     const snap = await readSnapshot();

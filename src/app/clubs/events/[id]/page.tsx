@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { use, useCallback, useEffect, useState } from "react";
 import { inr, Screen, TopBar } from "@/components/ui";
 
@@ -151,13 +152,12 @@ export default function EventPage({ params }: { params: Promise<{ id: string }> 
             <span>Paid by club</span>
             <span>{inr(ev.paid)}</span>
           </div>
-          <a
-            href={`/api/events/${id}/bill`}
-            target="_blank"
+          <Link
+            href={`/clubs/events/${id}/bill`}
             className="mt-3 block rounded-2xl bg-ink py-3 text-center text-[15px] font-extrabold text-white"
           >
-            🧾 Download reimbursement bill
-          </a>
+            🧾 Reimbursement bill
+          </Link>
         </section>
       </Screen>
     </>

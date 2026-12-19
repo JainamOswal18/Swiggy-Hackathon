@@ -13,9 +13,10 @@ College clubs feed 40 to 100 people at events on a fixed budget, across several 
 3. **Pick a plan.** You get up to three plans: *Fewest restaurants*, *Top rated* and *Best value*. Each one splits orders across restaurants and adds Instamart supplies (plates, cups, spoons, napkins, water). Lower the budget and the plans change. If no plan fits, the app says how much you're short and suggests a budget or headcount that works.
 4. **Confirm Jain dishes.** Dishes that are Jain only by inference need a tick from the organiser before checkout.
 5. **Checkout.** Places one order per restaurant plus one Instamart order. Club credit can cover up to 30% of the bill.
-6. **Event page.** Order tracking, the event QR with live sign-ups and credit, and the reimbursement bill as a PDF.
-7. **Attendee page** (opened by the QR). Joining Student Rewards earns the club ₹50 of credit, once per student per club per term.
-8. **Club home.** Credit balance, past events and bills.
+6. **Event page.** Order tracking, and the event QR with live sign-ups and credit.
+7. **Reimbursement bill.** One bill for all orders (in the app and as a PDF with sign-off lines). Send it to the faculty coordinator and follow it to *Reimbursed* (simulated).
+8. **Attendee page** (opened by the QR). Joining Student Rewards earns the club ₹50 of credit, once per student per club per term.
+9. **Club home.** Credit balance, past events and bills.
 
 ## Run it
 
@@ -28,6 +29,8 @@ pnpm dev                     # http://localhost:3100
 ```
 
 On a laptop the app shows inside a phone frame; on a phone it fills the screen.
+
+**Deploying on Vercel:** set `SWIGGY_MCP_BASE=inprocess` (the sandbox runs inside each server function) and connect a private Vercel Blob store (events, sign-ups and credit are kept there so every function instance sees the same data). Add `GEMINI_API_KEY` for the AI review.
 
 ## How it works
 
@@ -46,7 +49,7 @@ Phone UI (Next.js App Router, React, Tailwind)
 
 /api/orders ── MCP: update_food_cart → place_food_order (per restaurant), update_cart → checkout (Instamart)
 /api/orders/track ── MCP: track_food_order / track_order (every 10 s)
-/api/events/[id]/bill ── PDF (pdf-lib) · /qr ── QR (qrcode) · /signup ── credit ledger
+/api/events/[id]/bill ── PDF (pdf-lib) · /qr ── QR (qrcode) · /signup ── credit ledger · /reimburse
 ```
 
 - **The AI never does the maths.** Gemini only labels dishes. Every total, fee and budget check is plain code, so plans always add up.
@@ -61,7 +64,8 @@ Phone UI (Next.js App Router, React, Tailwind)
 | Swiggy Scenes RSVPs | Two sample events | Scenes MCP |
 | Student Rewards sign-up | Name + college email form | Swiggy sign-up with college email check |
 | Payment | None (cash on delivery in the sandbox) | Club account or Swiggy payments |
-| Data store | JSON file in `.data/` | Postgres |
+| Reimbursement approval | Status moves on a timer | College finance workflow or email |
+| Data store | JSON file in `.data/` (Vercel Blob when deployed) | Postgres |
 
 ## Code map
 

@@ -7,7 +7,7 @@ import { BottomNav, inr, Screen } from "@/components/ui";
 interface ClubData {
   club: { name: string; credit: number; earned: number };
   creditPerSignup: number;
-  events: { id: string; name: string; date: string; headcount: number; paid: number; creditUsed: number; orders: number; signups: number }[];
+  events: { id: string; name: string; date: string; headcount: number; paid: number; creditUsed: number; orders: number; signups: number; reimbursed: boolean }[];
 }
 
 /** F7 club home: credit, events and bills. */
@@ -48,9 +48,9 @@ export default function ClubHome() {
                     {e.creditUsed > 0 && ` · ${inr(e.creditUsed)} credit used`}
                   </div>
                 </Link>
-                <a href={`/api/events/${e.id}/bill`} target="_blank" className="mt-2 inline-block text-[13px] font-bold text-brand">
-                  🧾 Bill (PDF)
-                </a>
+                <Link href={`/clubs/events/${e.id}/bill`} className="mt-2 inline-block text-[13px] font-bold text-brand">
+                  🧾 Bill and reimbursement{e.reimbursed ? " · sent" : ""}
+                </Link>
               </li>
             ))}
           </ul>

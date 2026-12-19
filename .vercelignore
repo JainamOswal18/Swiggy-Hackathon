@@ -1,0 +1,7 @@
+.env*
+!.env.example
+.swiggy
+.data
+.next
+.next-build
+node_modules

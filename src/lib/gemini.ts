@@ -105,7 +105,11 @@ ${JSON.stringify(items)}`;
       await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
       continue;
     }
-    if (!res.ok) throw new Error(`Gemini ${res.status}`);
+    if (!res.ok) {
+      // Gemini's error message, never the request URL (it carries the key)
+      const detail = await res.text().then((t) => (JSON.parse(t)?.error?.message as string) ?? "").catch(() => "");
+      throw new Error(`Gemini ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
+    }
     const data = await res.json();
     const text: string = data?.candidates?.[0]?.content?.parts?.find((p: { text?: string }) => p.text)?.text ?? "";
     const parsed = JSON.parse(text) as { jainInferred: string[]; excluded: { id: string; reason: string }[]; sides?: string[] };

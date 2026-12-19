@@ -101,6 +101,18 @@ function priceCart(r: Restaurant, items: { menu_item_id: string; quantity: numbe
   };
 }
 
+const newOrderId = (prefix: "F" | "IM") =>
+  `STUB-${prefix}-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 4).toUpperCase()}`;
+
+/** Rebuilds an order from its id (the id carries its time), for server instances that didn't place it. */
+function orderFromId(orderId: string): Order | null {
+  const m = /^STUB-(F|IM)-([0-9A-Z]+)$/.exec(orderId);
+  if (!m) return null;
+  const placedAt = parseInt(m[2].slice(0, -2), 36);
+  if (!Number.isFinite(placedAt)) return null;
+  return { orderId, domain: m[1] === "F" ? "food" : "im", restaurantName: "", to_pay: 0, placedAt };
+}
+
 /** Demo-speed tracking: each order moves along over about a minute. */
 function trackStatus(o: Order) {
   const s = (Date.now() - o.placedAt) / 1000;
@@ -230,7 +242,7 @@ export function buildStubServer(server: "food" | "im") {
         if (!state.cart) return fail("Cart is empty");
         const r = RESTAURANTS.find((x) => x.id === state.cart!.restaurantId)!;
         const { pricing } = priceCart(r, state.cart.items);
-        const order: Order = { orderId: `STUB-F-${Date.now().toString(36).toUpperCase()}`, domain: "food", restaurantName: r.name, to_pay: pricing.to_pay, placedAt: Date.now() };
+        const order: Order = { orderId: newOrderId("F"), domain: "food", restaurantName: r.name, to_pay: pricing.to_pay, placedAt: Date.now() };
         state.orders.push(order);
         state.cart = null;
         return reply({ orderId: order.orderId, status: "CONFIRMED", normalizedStatus: "success", to_pay: pricing.to_pay }, `Order ${order.orderId} placed`);
@@ -238,7 +250,9 @@ export function buildStubServer(server: "food" | "im") {
     );
 
     mcp.registerTool("track_food_order", { description: "Track food orders", inputSchema: { orderId: z.string().optional() } }, async ({ orderId }) => {
-      const list = state.orders.filter((o) => o.domain === "food" && (!orderId || o.orderId === orderId));
+      const known = state.orders.filter((o) => o.domain === "food" && (!orderId || o.orderId === orderId));
+      const rebuilt = orderId && known.length === 0 ? orderFromId(orderId) : null;
+      const list = rebuilt ? [rebuilt] : known;
       return reply({ orders: list.map(trackStatus) }, `${list.length} active orders`);
     });
   }
@@ -300,7 +314,7 @@ export function buildStubServer(server: "food" | "im") {
       async () => {
         if (!state.imCart.length) return fail("Cart is empty");
         const to_pay = state.imCart.reduce((s, c) => s + (SUPPLIES.find((p) => `${p.id}-spin` === c.spinId)?.price ?? 0) * c.quantity, 0) + 15;
-        const order: Order = { orderId: `STUB-IM-${Date.now().toString(36).toUpperCase()}`, domain: "im", restaurantName: "Instamart", to_pay, placedAt: Date.now() };
+        const order: Order = { orderId: newOrderId("IM"), domain: "im", restaurantName: "Instamart", to_pay, placedAt: Date.now() };
         state.orders.push(order);
         state.imCart = [];
         return reply({ orderId: order.orderId, status: "PLACED", to_pay }, `Instamart order ${order.orderId} placed`);
@@ -311,7 +325,7 @@ export function buildStubServer(server: "food" | "im") {
       "track_order",
       { description: "Track an Instamart order", inputSchema: { orderId: z.string(), lat: z.number().optional(), lng: z.number().optional() } },
       async ({ orderId }) => {
-        const o = state.orders.find((x) => x.orderId === orderId);
+        const o = state.orders.find((x) => x.orderId === orderId) ?? orderFromId(orderId);
         if (!o) return fail("Order not found");
         const t = trackStatus(o);
         return reply({ status: t.orderStatus, eta: t.etaText, progressPercentage: t.progressPercentage }, t.orderStatus);

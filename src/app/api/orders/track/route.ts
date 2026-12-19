@@ -9,14 +9,11 @@ export async function GET(req: Request) {
   const id = new URL(req.url).searchParams.get("event");
   const ev = id ? await getEvent(id) : null;
   if (!ev) return NextResponse.json({ error: "Unknown event" }, { status: 404 });
-  const food = await callTool<{ orders: { orderId: string; orderStatus: string; etaText: string; progressPercentage: number }[] }>(
-    "food",
-    "track_food_order",
-    {},
-  ).catch(() => ({ orders: [] }));
+  type FoodTrack = { orders: { orderId: string; orderStatus: string; etaText: string; progressPercentage: number }[] };
   const statuses = await Promise.all(
     ev.orders.map(async (o) => {
       if (o.domain === "food") {
+        const food = await callTool<FoodTrack>("food", "track_food_order", { orderId: o.orderId }).catch(() => ({ orders: [] }) as FoodTrack);
         const t = food.orders.find((x) => x.orderId === o.orderId);
         return { orderId: o.orderId, status: t?.orderStatus ?? "UNKNOWN", eta: t?.etaText ?? "", progress: t?.progressPercentage ?? 0 };
       }

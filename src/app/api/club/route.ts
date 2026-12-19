@@ -18,6 +18,7 @@ export async function GET() {
       creditUsed: e.creditUsed,
       orders: e.orders.length,
       signups: d.signups.filter((s) => s.eventId === e.id).length,
+      reimbursed: Boolean(e.reimbursement),
     })),
   });
 }

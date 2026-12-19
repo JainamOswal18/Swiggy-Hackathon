@@ -5,7 +5,7 @@ import path from "node:path";
 import type { EventInput, Plan } from "./types";
 
 /**
- * Prototype data store: one JSON file on this machine (.data/store.json).
+ * Prototype data store: one JSON document (Vercel Blob or a local file).
  * Production would use a hosted Postgres with the same records.
  */
 
@@ -30,6 +30,8 @@ export interface ClubEvent {
   orders: PlacedOrder[];
   creditUsed: number;
   paid: number;
+  /** Simulated reimbursement request to the college */
+  reimbursement?: { to: string; submittedAt: number };
 }
 
 export interface Signup {
@@ -46,27 +48,75 @@ interface Data {
   signups: Signup[];
 }
 
-const FILE = path.join(process.cwd(), ".data", "store.json");
 const EMPTY: Data = { club: { name: "Tech Club", credit: 0, earned: 0 }, events: [], signups: [] };
 
-let queue: Promise<unknown> = Promise.resolve();
+/**
+ * Where the data lives:
+ * - Vercel Blob when a Blob store is connected (shared by every server instance),
+ * - otherwise one JSON file: .data/store.json locally, /tmp on other serverless hosts.
+ */
+const blobBackend = () =>
+  Boolean(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID) &&
+  Boolean(process.env.VERCEL) &&
+  process.env.VERCEL_ENV !== "development";
+const BLOB_PATH = "sfc/store.json";
+const FILE = path.join(process.env.VERCEL ? "/tmp" : process.cwd(), ".data", "store.json");
 
-async function read(): Promise<Data> {
+interface Snapshot {
+  data: Data;
+}
+
+async function readFileStore(): Promise<Snapshot> {
   try {
-    return JSON.parse(await readFile(FILE, "utf8"));
+    return { data: JSON.parse(await readFile(FILE, "utf8")) };
   } catch {
-    return structuredClone(EMPTY);
+    return { data: structuredClone(EMPTY) };
   }
 }
 
-/** Serialised read-modify-write so concurrent requests don't clobber each other. */
-function update<T>(fn: (d: Data) => T): Promise<T> {
-  const run = queue.then(async () => {
-    const d = await read();
-    const out = fn(d);
+async function readBlobStore(): Promise<Snapshot> {
+  const { get } = await import("@vercel/blob");
+  const res = await get(BLOB_PATH, { access: "private", useCache: false });
+  if (!res || res.statusCode !== 200) return { data: structuredClone(EMPTY) };
+  return { data: JSON.parse(await new Response(res.stream).text()) };
+}
+
+const snapshot = () => (blobBackend() ? readBlobStore() : readFileStore());
+const read = async () => (await snapshot()).data;
+
+async function write(d: Data) {
+  if (!blobBackend()) {
     await mkdir(path.dirname(FILE), { recursive: true });
     await writeFile(FILE, JSON.stringify(d, null, 2));
-    return out;
+    return;
+  }
+  const { put } = await import("@vercel/blob");
+  // Last write wins: fine for a prototype. (ETag-checked writes were rejected on Vercel
+  // even with a fresh ETag, so they are left out.) Production would use Postgres.
+  await put(BLOB_PATH, JSON.stringify(d), {
+    access: "private",
+    contentType: "application/json",
+    addRandomSuffix: false,
+    allowOverwrite: true,
+  });
+}
+
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Serialised read-modify-write within this instance; retries a failed Blob write. */
+function update<T>(fn: (d: Data) => T): Promise<T> {
+  const run = queue.then(async () => {
+    for (let attempt = 0; ; attempt++) {
+      const data = await read();
+      const out = fn(data);
+      try {
+        await write(data);
+        return out;
+      } catch (err) {
+        if (!blobBackend() || attempt >= 4) throw err;
+        await new Promise((r) => setTimeout(r, 100 + Math.random() * 200));
+      }
+    }
   });
   queue = run.catch(() => undefined);
   return run;
@@ -97,6 +147,15 @@ export function saveEvent(event: EventInput, plan: Plan, orders: PlacedOrder[], 
       paid: plan.total - creditUsed,
     };
     d.events.unshift(e);
+    return e;
+  });
+}
+
+export function submitReimbursement(id: string, to: string) {
+  return update((d) => {
+    const e = d.events.find((x) => x.id === id);
+    if (!e) return null;
+    e.reimbursement ??= { to, submittedAt: Date.now() };
     return e;
   });
 }
