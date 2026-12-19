@@ -4,44 +4,53 @@ import { COURSES, CUISINES, type Course, type Cuisine, type Restaurant } from ".
 /* ---------- shared Gemini call ---------- */
 
 /**
- * One Gemini call that must return JSON matching `schema`. Retries on
- * 503/429. Returns null when there is no key or the call fails, so every
- * caller has a non-AI fallback.
+ * One Gemini call that must return JSON matching `schema`. On a 429 (rate
+ * limit) or a rejected key it moves to the fallback key; 503s are retried.
+ * Returns null when there is no key or every attempt fails, so every caller
+ * has a non-AI fallback.
  */
 export async function geminiJSON<T>(prompt: string, schema: object, opts: { timeoutMs?: number; tag?: string } = {}): Promise<T | null> {
-  const key = process.env.GEMINI_API_KEY;
+  const keys = [process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_FALLBACK].filter((k): k is string => Boolean(k?.trim()));
   const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-  if (!key) return null;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  if (!keys.length) return null;
+  const body = JSON.stringify({
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0,
+      responseMimeType: "application/json",
+      responseSchema: schema,
+      thinkingConfig: { thinkingBudget: 0 },
+    },
+  });
+  let k = 0;
+  for (let attempt = 0; attempt < 4 && k < keys.length; attempt++) {
     try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        // The key goes in a header, never the URL, so it can't end up in logs.
+        headers: { "Content-Type": "application/json", "x-goog-api-key": keys[k] },
         signal: AbortSignal.timeout(opts.timeoutMs ?? 20000),
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0,
-            responseMimeType: "application/json",
-            responseSchema: schema,
-            thinkingConfig: { thinkingBudget: 0 },
-          },
-        }),
+        body,
       });
-      if ((res.status === 503 || res.status === 429) && attempt < 2) {
-        await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
-        continue;
-      }
       if (!res.ok) {
-        // Gemini's error message, never the request URL (it carries the key)
         const detail = await res.text().then((t) => (JSON.parse(t)?.error?.message as string) ?? "").catch(() => "");
+        const keyProblem = res.status === 429 || res.status === 401 || res.status === 403 || (res.status === 400 && /api key/i.test(detail));
+        if (keyProblem && k + 1 < keys.length) {
+          console.warn(`Gemini ${opts.tag ?? "call"}: ${res.status} on key ${k + 1}, trying the fallback key`);
+          k++;
+          continue;
+        }
+        if ((res.status === 503 || res.status === 429) && attempt < 3) {
+          await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+          continue;
+        }
         throw new Error(`Gemini ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`);
       }
       const data = await res.json();
       const text: string = data?.candidates?.[0]?.content?.parts?.find((p: { text?: string }) => p.text)?.text ?? "";
       return JSON.parse(text) as T;
     } catch (err) {
-      console.warn(`Gemini ${opts.tag ?? "call"} failed:`, err);
+      console.warn(`Gemini ${opts.tag ?? "call"} failed:`, err instanceof Error ? err.message : err);
       return null;
     }
   }
