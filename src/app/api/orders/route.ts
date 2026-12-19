@@ -3,6 +3,7 @@ import { isStub, swiggyBase } from "@/lib/swiggy/config";
 import { callTool } from "@/lib/swiggy/mcp";
 import { saveEvent, type PlacedOrder } from "@/lib/store";
 import type { EventInput, Plan } from "@/lib/types";
+import { instamartLabel } from "@/lib/planner";
 
 export const maxDuration = 60;
 
@@ -45,7 +46,7 @@ export async function POST(req: Request) {
         items: plan.supplies.lines.map((l) => ({ spinId: l.productId, quantity: l.qty })),
       });
       const placed = await callTool<{ orderId: string }>("im", "checkout", { addressId, paymentMethod: "Cash" });
-      orders.push({ orderId: placed.orderId, domain: "im", name: "Instamart supplies", total: plan.supplies.total });
+      orders.push({ orderId: placed.orderId, domain: "im", name: instamartLabel(plan), total: plan.supplies.total });
     }
     const saved = await saveEvent(event, plan, orders, useCredit);
     return NextResponse.json({ event: saved });

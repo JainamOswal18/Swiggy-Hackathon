@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Stepper } from "@/components/stepper";
 import { DietMark, inr, Screen, TopBar } from "@/components/ui";
-import { loadEvent, NEW_EVENT, saveEvent } from "@/lib/event-store";
+import { clearMenu, loadEvent, NEW_EVENT, saveEvent } from "@/lib/event-store";
 import type { DietGroup, EventInput } from "@/lib/types";
 
 const GROUPS: { id: DietGroup; label: string; veg: boolean; hint?: string }[] = [
@@ -120,14 +120,6 @@ export default function CreateEvent() {
               The split adds up to {split}, not {ev.headcount}.
             </div>
           )}
-          <Field label="Allergies or notes (optional)">
-            <input
-              className={input}
-              placeholder="e.g. 2 people allergic to peanuts"
-              value={ev.note}
-              onChange={(e) => set("note", e.target.value)}
-            />
-          </Field>
         </Card>
 
         <Card title="Supplies from Instamart">
@@ -156,12 +148,15 @@ export default function CreateEvent() {
         <button
           disabled={!valid}
           onClick={() => {
+            const prev = loadEvent();
+            // Changing who's coming or the budget restarts the menu chat.
+            if (!prev || JSON.stringify(prev) !== JSON.stringify(ev)) clearMenu();
             saveEvent(ev);
-            router.push("/clubs/plan");
+            router.push("/clubs/menu");
           }}
           className="w-full rounded-2xl bg-brand py-3.5 text-[15px] font-extrabold text-white disabled:opacity-40"
         >
-          Get food plans
+          Next: what should we serve? ›
         </button>
       </div>
     </>

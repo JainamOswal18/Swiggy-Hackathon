@@ -1,0 +1,38 @@
+import { NextResponse } from "next/server";
+import { chatEdit } from "@/lib/menu/ai";
+import { diff, loadMenuData, runOps, solve } from "@/lib/menu/server";
+import { courseOptions } from "@/lib/menu/solver";
+import type { EventInput, MenuSpec } from "@/lib/types";
+
+export const maxDuration = 60;
+
+const inr = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
+
+/** "Ask Swiggy": a message becomes checked menu edits; totals come from code. */
+export async function POST(req: Request) {
+  const { event, spec, message, history } = (await req.json()) as {
+    event: EventInput;
+    spec: MenuSpec;
+    message: string;
+    history?: { role: "user" | "assistant"; text: string }[];
+  };
+  if (!message?.trim()) return NextResponse.json({ error: "Empty message" }, { status: 400 });
+  const loaded = await loadMenuData(spec.note, spec.avoid);
+  const before = solve(event, spec, loaded.data);
+  const options = Object.fromEntries((before.plan.courses ?? []).map((c) => [c.id, courseOptions(event, spec, loaded.data, c.id).slice(0, 10)]));
+  const ai = await chatEdit(event, before, options, loaded.data.restaurants, message.trim().slice(0, 500), history ?? []);
+
+  // New avoid words change the menu review (allergens), so reload with them.
+  const { event: ev2, spec: spec2 } = runOps(event, spec, ai.ops, loaded.data);
+  const reloaded = spec2.avoid.length !== spec.avoid.length ? await loadMenuData(spec2.note, spec2.avoid) : loaded;
+  const after = solve(ev2, spec2, reloaded.data);
+  const changes = diff(before.plan, after.plan);
+  const delta = after.plan.total - before.plan.total;
+  const money = ai.ops.length
+    ? `Total ${inr(after.plan.total)}${delta ? ` (${delta > 0 ? "+" : "−"}${inr(Math.abs(delta))})` : ""}, ${
+        after.over > 0 ? `${inr(after.over)} over budget` : `${inr(after.plan.budget - after.plan.total)} left`
+      }.`
+    : "";
+  const tip = after.over > 0 && after.suggestions[0] ? ` To fit, try “${after.suggestions[0].label}” (−${inr(after.suggestions[0].saves)}).` : "";
+  return NextResponse.json({ reply: ai.reply, money: money + tip, changes, result: after, event: ev2, source: ai.source, applied: ai.ops.length });
+}

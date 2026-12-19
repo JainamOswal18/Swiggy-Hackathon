@@ -4,12 +4,13 @@ import { use, useEffect, useState } from "react";
 import { inr, Screen, TopBar } from "@/components/ui";
 import { REIMBURSE_STEPS, reimburseStep } from "@/lib/reimbursement";
 import type { Plan } from "@/lib/types";
+import { instamartLabel } from "@/lib/planner";
 
 interface EventData {
   id: string;
   event: { clubName: string; name: string; date: string; venue: string; headcount: number };
   plan: Plan;
-  orders: { orderId: string; name: string; total: number }[];
+  orders: { orderId: string; domain: "food" | "im"; name: string; total: number }[];
   creditUsed: number;
   paid: number;
   reimbursement?: { to: string; submittedAt: number };
@@ -81,11 +82,11 @@ export default function BillPage({ params }: { params: Promise<{ id: string }> }
             {plan.supplies && (
               <li className="py-2">
                 <div className="flex justify-between font-bold">
-                  <span>Instamart supplies</span>
+                  <span>{instamartLabel(plan)}</span>
                   <span>{inr(plan.supplies.total)}</span>
                 </div>
                 <div className="text-xs text-ink-3">{plan.supplies.lines.map((l) => `${l.qty}× ${l.name}`).join(" · ")}</div>
-                <div className="text-[11px] text-ink-3">Order #{ids.get("Instamart supplies")}</div>
+                <div className="text-[11px] text-ink-3">Order #{ev.orders.find((o) => o.domain === "im")?.orderId}</div>
               </li>
             )}
           </ul>

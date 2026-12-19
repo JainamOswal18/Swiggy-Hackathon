@@ -3,68 +3,157 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Bubble, Typing } from "@/components/chat";
 import { Stepper } from "@/components/stepper";
+import { Sheet } from "@/components/sheet";
 import { DietMark, DishTile, inr, Screen, StarBadge, TopBar } from "@/components/ui";
-import { DEFAULT_EVENT, loadEvent, saveEvent, savePlan } from "@/lib/event-store";
-import type { MenuReview } from "@/lib/gemini";
-import type { EventInput, Plan, PlanLine, PlanResult } from "@/lib/types";
+import { DEFAULT_EVENT, loadEvent, loadMenu, saveEvent, saveMenu, savePlan, type ChatMessage } from "@/lib/event-store";
+import { COURSE_EMOJI, COURSE_LABEL, CUISINE_LABEL } from "@/lib/menu/classify";
+import {
+  COURSES,
+  CUISINES,
+  type Course,
+  type CourseOption,
+  type CourseView,
+  type Cuisine,
+  type EventInput,
+  type MenuOp,
+  type MenuResult,
+  type Plan,
+  type Priority,
+} from "@/lib/types";
 
-const GROUP_LABEL = { jain: "Jain", veg: "Veg", nonveg: "Non-veg" } as const;
+interface Meta {
+  dataSource: string;
+  restaurantsSearched: number;
+  review?: { source: string; excluded: { name: string; reason: string }[]; inferred: number };
+}
 
-export default function Plans() {
+const PRIORITIES: { id: Priority; label: string }[] = [
+  { id: "rated", label: "Best taste" },
+  { id: "value", label: "Stretch budget" },
+  { id: "fewest", label: "Fewest deliveries" },
+];
+
+/**
+ * The menu builder: one card per course, each from whichever restaurant
+ * suits it (or Instamart for drinks). Swap any course, change quantities,
+ * add or drop courses, or ask Swiggy in plain words. Every change is
+ * re-priced by code and checked against the budget.
+ */
+export default function MenuBuilder() {
   const router = useRouter();
   const [ev, setEv] = useState<EventInput | null>(null);
-  const [result, setResult] = useState<PlanResult | null>(null);
-  const [review, setReview] = useState<MenuReview | null>(null);
-  const [selected, setSelected] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [source, setSource] = useState<{ dataSource: string; restaurantsSearched: number } | null>(null);
+  const [res, setRes] = useState<MenuResult | null>(null);
+  const [meta, setMeta] = useState<Meta | null>(null);
+  const [chat, setChat] = useState<ChatMessage[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
+  const [swap, setSwap] = useState<CourseView | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const reqId = useRef(0);
 
-  useEffect(() => setEv(loadEvent() ?? DEFAULT_EVENT), []);
-
-  const fetchPlans = useCallback(async (e: EventInput) => {
-    const id = ++reqId.current;
-    setLoading(true);
-    try {
-      const res = await fetch("/api/plan", { method: "POST", body: JSON.stringify(e) });
-      const data = await res.json();
-      if (id !== reqId.current) return;
-      setResult(data.result);
-      setReview(data.review);
-      setSource({ dataSource: data.dataSource, restaurantsSearched: data.restaurantsSearched });
-      setSelected(0);
-    } finally {
-      if (id === reqId.current) setLoading(false);
-    }
-  }, []);
-
-  // Re-plan whenever headcount or budget changes (debounced).
   useEffect(() => {
-    if (!ev) return;
-    saveEvent(ev);
-    const t = setTimeout(() => fetchPlans(ev), 350);
+    const e = loadEvent() ?? DEFAULT_EVENT;
+    const m = loadMenu();
+    if (!m) {
+      router.replace("/clubs/menu");
+      return;
+    }
+    setEv(e);
+    setRes(m.result);
+    setChat(m.chat);
+  }, [router]);
+
+  useEffect(() => {
+    if (res) saveMenu({ spec: res.spec, result: res, chat });
+  }, [res, chat]);
+
+  /** Re-price the menu with edits. Returns the plain-language changes. */
+  const run = useCallback(
+    async (ops: MenuOp[], e?: EventInput): Promise<string[] | null> => {
+      if (!res || !ev) return null;
+      const event = e ?? ev;
+      const id = ++reqId.current;
+      setLoading(true);
+      setError("");
+      try {
+        const r = await fetch("/api/menu", { method: "POST", body: JSON.stringify({ event, spec: res.spec, ops }) });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error);
+        if (id !== reqId.current) return null;
+        setRes(data.result);
+        setMeta({ dataSource: data.dataSource, restaurantsSearched: data.restaurantsSearched, review: data.review });
+        if (data.event.budgetPerHead !== event.budgetPerHead) {
+          const next = { ...event, budgetPerHead: data.event.budgetPerHead };
+          setEv(next);
+          saveEvent(next);
+        }
+        return data.changes;
+      } catch (err) {
+        if (id === reqId.current) setError(String(err instanceof Error ? err.message : err));
+        return null;
+      } finally {
+        if (id === reqId.current) setLoading(false);
+      }
+    },
+    [res, ev],
+  );
+  const runRef = useRef(run);
+  useEffect(() => {
+    runRef.current = run;
+  }, [run]);
+
+  // Headcount and budget edits re-price after a short pause.
+  const [pendingEv, setPendingEv] = useState<EventInput | null>(null);
+  function setEvent(e: EventInput, reprice = true) {
+    setEv(e);
+    saveEvent(e);
+    if (reprice) setPendingEv(e);
+  }
+  useEffect(() => {
+    if (!pendingEv) return;
+    const t = setTimeout(() => {
+      setPendingEv(null);
+      runRef.current([], pendingEv);
+    }, 400);
     return () => clearTimeout(t);
-  }, [ev, fetchPlans]);
+  }, [pendingEv]);
 
-  if (!ev) return null;
-  const budget = ev.headcount * ev.budgetPerHead;
-  const plan = result?.ok ? result.plans[Math.min(selected, result.plans.length - 1)] : null;
-  const pending = plan?.confirm.filter((c) => !confirmed[c]) ?? [];
+  // First visit: one quiet refresh for the source banner and review notes.
+  const refreshed = useRef(false);
+  useEffect(() => {
+    if (!res || refreshed.current) return;
+    refreshed.current = true;
+    runRef.current([]);
+  }, [res]);
 
-  const setHeadcount = (n: number) =>
-    setEv((e) => {
-      if (!e) return e;
-      const fixed = e.diet.jain + e.diet.nonveg;
-      return n >= fixed ? { ...e, headcount: n, diet: { ...e.diet, veg: n - fixed } } : e;
-    });
+  if (!ev || !res) return null;
+  const plan = res.plan;
+  const courses = plan.courses ?? [];
+  const pending = plan.confirm.filter((c) => !confirmed[c]);
+  const canOrder = !loading && res.over <= 0 && pending.length === 0 && plan.orders.length + (plan.supplies ? 1 : 0) > 0;
+
+  const setHeadcount = (n: number) => {
+    const fixed = ev.diet.jain + ev.diet.nonveg;
+    if (n >= fixed) setEvent({ ...ev, headcount: n, diet: { ...ev.diet, veg: n - fixed } });
+  };
 
   return (
     <>
-      <TopBar title={ev.name} subtitle={`${ev.clubName} · ${ev.date} · food by ${ev.time}`} back="/clubs/new" />
-      <Screen className="bg-[#f2f2f7] pb-28">
-        {/* F3: edit and the plan rebuilds */}
+      <TopBar
+        title={ev.name}
+        subtitle={`${ev.clubName} · ${ev.date} · food by ${ev.time}`}
+        back="/clubs/menu"
+        right={
+          <Link href="/clubs/menu" className="rounded-full bg-[#f2f2f7] px-3 py-1.5 text-[12px] font-bold text-ink-2">
+            Answers
+          </Link>
+        }
+      />
+      <Screen className="bg-[#f2f2f7] pb-40">
         <section className="mx-3 mt-3 rounded-3xl bg-white p-4">
           <div className="flex items-center justify-between">
             <div>
@@ -73,7 +162,7 @@ export default function Plans() {
             </div>
             <div>
               <div className="text-xs font-semibold text-ink-3">Per head</div>
-              <Stepper value={ev.budgetPerHead} step={5} prefix="₹" onChange={(n) => setEv({ ...ev, budgetPerHead: n })} />
+              <Stepper value={ev.budgetPerHead} step={10} prefix="₹" onChange={(n) => setEvent({ ...ev, budgetPerHead: n })} />
             </div>
           </div>
           <div className="mt-3 flex gap-3 text-xs text-ink-2">
@@ -86,90 +175,178 @@ export default function Plans() {
             <span className="flex items-center gap-1">
               <DietMark veg={false} /> {ev.diet.nonveg} non-veg
             </span>
-            <span className="ml-auto font-bold text-ink">Budget {inr(budget)}</span>
           </div>
         </section>
 
-        <SourceBanner source={source} />
-        <AgentStatus loading={loading} review={review} />
+        <SourceBanner meta={meta} />
+        <Budget plan={plan} over={res.over} loading={loading} />
 
-        {result && !result.ok && !loading && (
-          <section className="mx-3 mt-3 rounded-3xl bg-warn-soft p-4 text-[14px] text-ink-2 ring-1 ring-warn/30">
-            <div className="text-base font-extrabold text-warn">No plan fits {inr(result.budget)}</div>
-            <p className="mt-1">
-              The cheapest plan costs {inr(result.minTotal)}, which is {inr(result.shortBy)} over budget.
-            </p>
-            <div className="mt-3 flex gap-2">
+        {error && <div className="mx-3 mt-3 rounded-2xl bg-warn-soft p-3 text-[13px] text-warn">{error}</div>}
+
+        {res.over > 0 && res.suggestions.length > 0 && (
+          <section className="mx-3 mt-3 rounded-3xl bg-warn-soft p-4 ring-1 ring-warn/30">
+            <div className="text-[14px] font-extrabold text-warn">{inr(res.over)} over budget. Ways to fit:</div>
+            <div className="mt-2 space-y-2">
+              {res.suggestions.map((s) => (
+                <button
+                  key={s.label}
+                  disabled={loading}
+                  onClick={() => run(s.ops)}
+                  className="block w-full rounded-2xl bg-white p-3 text-left ring-1 ring-line disabled:opacity-50"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-bold">{s.label}</span>
+                    <span className="shrink-0 text-[12px] font-extrabold text-veg">−{inr(s.saves)}</span>
+                  </div>
+                  {s.details && (
+                    <ul className="mt-1 space-y-0.5 text-[11px] text-ink-3">
+                      {s.details.map((d) => (
+                        <li key={d}>• {d}</li>
+                      ))}
+                    </ul>
+                  )}
+                </button>
+              ))}
               <button
-                className="flex-1 rounded-xl bg-white py-2 font-bold ring-1 ring-line"
-                onClick={() => setEv({ ...ev, budgetPerHead: result.suggestBudgetPerHead })}
+                disabled={loading}
+                onClick={() => setEvent({ ...ev, budgetPerHead: Math.ceil(plan.total / ev.headcount / 5) * 5 })}
+                className="block w-full rounded-2xl bg-white/60 p-2.5 text-center text-[12px] font-bold text-ink-2 ring-1 ring-line"
               >
-                Raise to ₹{result.suggestBudgetPerHead}/head
-              </button>
-              <button
-                className="flex-1 rounded-xl bg-white py-2 font-bold ring-1 ring-line"
-                onClick={() => setHeadcount(result.suggestHeadcount)}
-              >
-                Cut to {result.suggestHeadcount} people
+                Or raise the budget to ₹{Math.ceil(plan.total / ev.headcount / 5) * 5}/head
               </button>
             </div>
           </section>
         )}
 
-        {result?.ok && (
-          <>
-            <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto px-3">
-              {result.plans.map((p, i) => (
-                <button
-                  key={p.id}
-                  onClick={() => setSelected(i)}
-                  className={`w-[46%] shrink-0 rounded-2xl p-3 text-left ring-1 transition ${
-                    i === selected ? "bg-ink text-white ring-ink" : "bg-white ring-line"
-                  } ${loading ? "opacity-60" : ""}`}
-                >
-                  <div className={`text-[11px] font-bold uppercase tracking-wide ${i === selected ? "text-white/70" : "text-ink-3"}`}>
-                    {p.label}
-                  </div>
-                  <div className="text-lg font-extrabold">{inr(p.total)}</div>
-                  <div className={`text-xs ${i === selected ? "text-white/80" : "text-ink-3"}`}>
-                    {inr(p.perHead)}/head · {p.orders.length} restaurant{p.orders.length > 1 ? "s" : ""}
-                  </div>
-                </button>
-              ))}
-            </div>
-            {plan && <PlanDetail plan={plan} confirmed={confirmed} setConfirmed={setConfirmed} />}
-          </>
+        <div className="no-scrollbar mx-3 mt-3 flex items-center gap-2 overflow-x-auto">
+          <span className="shrink-0 text-[12px] font-bold text-ink-3">Prefer</span>
+          {PRIORITIES.map((p) => (
+            <button
+              key={p.id}
+              disabled={loading}
+              onClick={() => run([{ op: "set_priority", priority: p.id }])}
+              className={`shrink-0 rounded-full px-3 py-1.5 text-[12px] font-bold ring-1 ${
+                res.spec.priority === p.id ? "bg-ink text-white ring-ink" : "bg-white text-ink-2 ring-line"
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+
+        {meta?.review && meta.review.excluded.length > 0 && (
+          <div className="mx-3 mt-3 rounded-2xl bg-white px-4 py-2.5 text-[12px] text-ink-2">
+            <span className="font-bold text-warn">Kept off the menu for your note: </span>
+            {meta.review.excluded.map((e) => `${e.name} (${e.reason})`).join("; ")}
+          </div>
         )}
+
+        {plan.confirm.length > 0 && (
+          <section className="mx-3 mt-3 rounded-3xl bg-warn-soft p-4 ring-1 ring-warn/30">
+            <div className="text-[14px] font-extrabold text-warn">Confirm these are Jain</div>
+            <p className="mt-0.5 text-xs text-ink-2">The menu doesn&apos;t tag them as Jain; their name or description suggests it.</p>
+            {plan.confirm.map((c) => (
+              <label key={c} className="mt-2 flex items-center gap-2 text-[13px] font-semibold">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-[#c25e00]"
+                  checked={!!confirmed[c]}
+                  onChange={(e) => setConfirmed((s) => ({ ...s, [c]: e.target.checked }))}
+                />
+                {c}
+              </label>
+            ))}
+          </section>
+        )}
+
+        <div className={`space-y-3 px-3 pt-3 transition-opacity ${loading ? "opacity-60" : ""}`}>
+          {courses.map((c) => (
+            <CourseCard key={c.id} c={c} busy={loading} onSwap={() => setSwap(c)} run={run} />
+          ))}
+          <button
+            onClick={() => setAdding(true)}
+            className="w-full rounded-3xl border-2 border-dashed border-line bg-white/50 py-3.5 text-[14px] font-extrabold text-brand"
+          >
+            + Add a course
+          </button>
+          {plan.supplies && plan.supplies.lines.some((l) => l.course !== "drink") && <Supplies plan={plan} />}
+          <Orders plan={plan} />
+        </div>
       </Screen>
 
-      {plan && (
-        <div className="absolute inset-x-0 bottom-0 border-t border-line bg-white p-3">
-          <button
-            disabled={pending.length > 0 || loading}
-            onClick={() => {
-              savePlan(plan);
-              router.push("/clubs/checkout");
-            }}
-            className="flex w-full items-center justify-between rounded-2xl bg-pay px-4 py-3.5 text-white disabled:opacity-40"
-          >
-            <span className="text-left text-xs">
-              {plan.orders.length + (plan.supplies ? 1 : 0)} orders
-              <br />
-              <span className="text-[15px] font-extrabold">{inr(plan.total)}</span>
-            </span>
-            <span className="text-[15px] font-extrabold">
-              {pending.length > 0 ? `Confirm ${pending.length} Jain item${pending.length > 1 ? "s" : ""}` : "Review orders ›"}
-            </span>
-          </button>
-        </div>
+      <div className="absolute inset-x-0 bottom-0 space-y-2 border-t border-line bg-white p-3">
+        <button
+          onClick={() => setChatOpen(true)}
+          className="flex w-full items-center gap-2 rounded-2xl bg-[#f2f2f7] px-4 py-2.5 text-left text-[13px] text-ink-3"
+        >
+          <span className="grid h-6 w-6 place-items-center rounded-full bg-gradient-to-br from-brand to-[#ff8a3d] text-[11px] text-white">✦</span>
+          <span className="flex-1">Ask Swiggy: “make the starter Chinese”, “save ₹500”…</span>
+        </button>
+        <button
+          disabled={!canOrder}
+          onClick={() => {
+            savePlan(plan);
+            router.push("/clubs/checkout");
+          }}
+          className="flex w-full items-center justify-between rounded-2xl bg-pay px-4 py-3.5 text-white disabled:opacity-40"
+        >
+          <span className="text-left text-xs">
+            {plan.orders.length + (plan.supplies ? 1 : 0)} orders
+            <br />
+            <span className="text-[15px] font-extrabold">{inr(plan.total)}</span>
+          </span>
+          <span className="text-[15px] font-extrabold">
+            {res.over > 0
+              ? `${inr(res.over)} over budget`
+              : pending.length > 0
+                ? `Confirm ${pending.length} Jain item${pending.length > 1 ? "s" : ""}`
+                : "Review orders ›"}
+          </span>
+        </button>
+      </div>
+
+      {swap && (
+        <SwapSheet
+          course={swap}
+          ev={ev}
+          res={res}
+          onClose={() => setSwap(null)}
+          onPick={async (ops) => {
+            setSwap(null);
+            await run(ops);
+          }}
+        />
+      )}
+      {adding && (
+        <AddCourseSheet
+          have={courses.map((c) => c.course)}
+          onClose={() => setAdding(false)}
+          onAdd={async (op) => {
+            setAdding(false);
+            await run([op]);
+          }}
+        />
+      )}
+      {chatOpen && (
+        <ChatSheet
+          ev={ev}
+          res={res}
+          chat={chat}
+          setChat={setChat}
+          onResult={(r, e) => {
+            setRes(r);
+            if (e.budgetPerHead !== ev.budgetPerHead) setEvent(e, false);
+          }}
+          onClose={() => setChatOpen(false)}
+        />
       )}
     </>
   );
 }
 
-function SourceBanner({ source }: { source: { dataSource: string; restaurantsSearched: number } | null }) {
-  if (!source) return null;
-  if (source.dataSource === "sample")
+function SourceBanner({ meta }: { meta: Meta | null }) {
+  if (!meta) return null;
+  if (meta.dataSource === "sample")
     return (
       <a
         href="/api/swiggy/login?returnTo=/clubs/plan"
@@ -182,172 +359,465 @@ function SourceBanner({ source }: { source: { dataSource: string; restaurantsSea
   return (
     <div className="mx-3 mt-3 flex items-center gap-2 rounded-2xl bg-veg/10 px-4 py-2.5 text-[13px] font-semibold text-veg">
       <span className="h-2 w-2 rounded-full bg-veg" />
-      {source.dataSource === "live" ? "Live from Swiggy" : "Saved Swiggy results"} · {source.restaurantsSearched} restaurants near
-      the venue
+      {meta.dataSource === "live" ? "Live from Swiggy" : "Saved Swiggy results"} · {meta.restaurantsSearched} restaurants
+      {meta.review?.source === "gemini" ? " · menus checked by Gemini" : ""}
     </div>
   );
 }
 
-function AgentStatus({ loading, review }: { loading: boolean; review: MenuReview | null }) {
+function Budget({ plan, over, loading }: { plan: Plan; over: number; loading: boolean }) {
+  const pct = Math.min(100, (plan.total / plan.budget) * 100);
   return (
-    <section className="mx-3 mt-3 flex items-start gap-3 rounded-2xl bg-white px-4 py-3 text-[13px] text-ink-2">
-      <span className={`mt-0.5 text-lg ${loading ? "animate-pulse" : ""}`}>✨</span>
-      <div>
+    <section className="mx-3 mt-3 rounded-3xl bg-white p-4">
+      <div className="flex items-baseline justify-between">
+        <span className="text-[15px] font-extrabold">
+          {inr(plan.total)} <span className="text-[13px] font-semibold text-ink-3">of {inr(plan.budget)}</span>
+        </span>
         {loading ? (
-          <span>Searching restaurants near the venue, reading menus and building plans…</span>
+          <span className="animate-pulse text-xs font-bold text-ink-3">Re-pricing…</span>
+        ) : over > 0 ? (
+          <span className="text-xs font-bold text-warn">{inr(over)} over</span>
         ) : (
-          <>
-            <span>
-              Checked menus for diet tags{review?.source === "gemini" ? " with Gemini" : ""}. Every plan fits the budget, including
-              delivery, taxes and supplies.
-            </span>
-            {review && review.excluded.length > 0 && (
-              <div className="mt-1 text-warn">
-                Removed for your note: {review.excluded.map((e) => `${e.name} (${e.reason})`).join("; ")}
-              </div>
-            )}
-          </>
+          <span className="text-xs font-bold text-veg">{inr(plan.budget - plan.total)} left</span>
         )}
+      </div>
+      <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-line">
+        <div className={`h-full rounded-full transition-all ${over > 0 ? "bg-warn" : "bg-veg"}`} style={{ width: `${pct}%` }} />
+      </div>
+      <div className="mt-1.5 text-[11px] text-ink-3">
+        {inr(plan.perHead)}/head, including delivery, platform fee, GST{plan.supplies ? " and Instamart" : ""}
       </div>
     </section>
   );
 }
 
-function PlanDetail({
-  plan,
-  confirmed,
-  setConfirmed,
-}: {
-  plan: Plan;
-  confirmed: Record<string, boolean>;
-  setConfirmed: (f: (c: Record<string, boolean>) => Record<string, boolean>) => void;
-}) {
-  const pct = Math.min(100, (plan.total / plan.budget) * 100);
+function CourseCard({ c, busy, onSwap, run }: { c: CourseView; busy: boolean; onSwap: () => void; run: (ops: MenuOp[]) => Promise<unknown> }) {
+  const empty = c.lines.length === 0 && c.drinks.length === 0;
   return (
-    <div className="space-y-3 px-3 pt-3">
-      <section className="rounded-3xl bg-white p-4">
-        <div className="flex items-baseline justify-between">
-          <span className="text-[15px] font-extrabold">{inr(plan.total)} of {inr(plan.budget)}</span>
-          <span className="text-xs font-bold text-veg">{inr(plan.budget - plan.total)} left</span>
+    <section className="overflow-hidden rounded-3xl bg-white">
+      <div className="flex items-center gap-3 border-b border-line p-3">
+        <span className="grid h-11 w-11 place-items-center rounded-xl bg-[#fff1e8] text-2xl">{COURSE_EMOJI[c.course]}</span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 text-[15px] font-extrabold">
+            {COURSE_LABEL[c.course]}
+            {c.cuisine !== "any" && c.source !== "instamart" && (
+              <span className="rounded-full bg-[#f2f2f7] px-2 py-0.5 text-[11px] font-bold text-ink-2">{CUISINE_LABEL[c.cuisine]}</span>
+            )}
+          </div>
+          <div className="truncate text-xs text-ink-3">{empty ? "Nothing found" : `from ${c.from.join(" + ")}`}</div>
         </div>
-        <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-line">
-          <div className="h-full rounded-full bg-veg transition-all" style={{ width: `${pct}%` }} />
+        <div className="text-right">
+          <div className="text-[15px] font-extrabold">{inr(c.cost)}</div>
+          <div className="text-[10px] text-ink-3">items</div>
         </div>
-        {plan.notes.length > 0 && (
-          <ul className="mt-2 space-y-0.5 text-xs text-ink-3">
-            {plan.notes.map((n) => (
-              <li key={n}>• {n}</li>
-            ))}
-          </ul>
-        )}
-      </section>
+      </div>
 
-      {plan.confirm.length > 0 && (
-        <section className="rounded-3xl bg-warn-soft p-4 ring-1 ring-warn/30">
-          <div className="text-[14px] font-extrabold text-warn">Confirm these are Jain</div>
-          <p className="mt-0.5 text-xs text-ink-2">The menu doesn&apos;t tag them as Jain; their name or description suggests it.</p>
-          {plan.confirm.map((c) => (
-            <label key={c} className="mt-2 flex items-center gap-2 text-[13px] font-semibold">
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-[#c25e00]"
-                checked={!!confirmed[c]}
-                onChange={(e) => setConfirmed((s) => ({ ...s, [c]: e.target.checked }))}
-              />
-              {c}
-            </label>
-          ))}
-        </section>
-      )}
-
-      {plan.orders.map((o) => (
-        <section key={o.restaurantId} className="overflow-hidden rounded-3xl bg-white">
-          <div className="flex items-center gap-3 border-b border-line p-3">
-            <DishTile emoji={o.emoji} hue={o.hue} imageUrl={o.imageUrl} className="h-12 w-12 rounded-xl [&>span]:text-2xl" />
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[15px] font-extrabold">{o.restaurantName}</div>
-              <div className="flex items-center gap-1 text-xs text-ink-3">
-                <StarBadge rating={o.rating} /> • arrives in ~{o.etaMins} mins
+      {c.lines.length > 0 && (
+        <ul className="divide-y divide-line px-3">
+          {c.lines.map((l) => (
+            <li key={l.itemId + l.group} className="flex items-start gap-2 py-2.5">
+              <span className="mt-1">
+                <DietMark veg={l.isVeg} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-semibold leading-snug">{l.name}</div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="text-ink-3">{l.restaurantName}</span>
+                  <span className="rounded bg-[#f2f2f7] px-1.5 py-0.5 font-semibold text-ink-2">
+                    {l.groupLabel ?? { jain: "Jain", veg: "Veg", nonveg: "Non-veg" }[l.group]} · {l.people}
+                  </span>
+                  {l.jain === "tagged" && l.group === "jain" && <span className="rounded bg-veg/10 px-1.5 py-0.5 font-semibold text-veg">Jain</span>}
+                  {l.jain === "inferred" && l.group === "jain" && (
+                    <span className="rounded bg-warn-soft px-1.5 py-0.5 font-semibold text-warn">Jain? confirm</span>
+                  )}
+                  {l.fallback && <span className="rounded bg-warn-soft px-1.5 py-0.5 font-semibold text-warn">Veg for non-veg</span>}
+                </div>
               </div>
-            </div>
-            <div className="text-right text-[15px] font-extrabold">{inr(o.total)}</div>
-          </div>
-          <ul className="divide-y divide-line px-3">
-            {o.lines.map((l) => (
-              <Line key={l.itemId + l.group} l={l} />
-            ))}
-          </ul>
-          <div className="bg-[#fafafa] px-3 py-2 text-[11px] text-ink-3">
-            Items {inr(o.itemTotal)} · delivery {inr(o.deliveryFee)} · platform {inr(o.platformFee)} · GST {inr(o.gst)}
-          </div>
-        </section>
-      ))}
-
-      {plan.supplies && (
-        <section className="overflow-hidden rounded-3xl bg-white">
-          <div className="flex items-center gap-3 border-b border-line bg-mart p-3">
-            <span className="grid h-12 w-12 place-items-center rounded-xl bg-white text-2xl">🧺</span>
-            <div className="flex-1">
-              <div className="text-[15px] font-extrabold">Instamart supplies</div>
-              <div className="text-xs text-ink-3">arrives in ~10 mins</div>
-            </div>
-            <div className="text-[15px] font-extrabold">{inr(plan.supplies.total)}</div>
-          </div>
-          <ul className="divide-y divide-line px-3">
-            {plan.supplies.lines.map((s) => (
-              <li key={s.productId} className="flex items-center gap-2 py-2.5 text-[13px]">
-                <span className="text-lg">{s.emoji}</span>
-                <span className="flex-1">
-                  <span className="font-semibold">{s.name}</span>
-                  <span className="block text-xs text-ink-3">{s.packLabel}</span>
-                </span>
-                <span className="text-ink-3">{s.qty} ×</span>
-                <span className="w-14 text-right font-semibold">{inr(s.total)}</span>
-              </li>
-            ))}
-          </ul>
-          <div className="bg-[#fafafa] px-3 py-2 text-[11px] text-ink-3">
-            Items {inr(plan.supplies.itemTotal)} · handling {inr(plan.supplies.handlingFee)} · free delivery
-          </div>
-        </section>
+              <div className="shrink-0 text-right">
+                <QtyStepper
+                  qty={l.qty}
+                  disabled={busy}
+                  onChange={(q) => run([{ op: "set_qty", courseId: c.id, group: l.group, qty: q }])}
+                />
+                <div className="mt-0.5 text-[11px] text-ink-3">
+                  ₹{l.unitPrice} · {inr(l.total)}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
+      {c.drinks.length > 0 && (
+        <ul className="divide-y divide-line px-3">
+          {c.drinks.map((d) => (
+            <li key={d.productId} className="flex items-center gap-2 py-2.5 text-[13px]">
+              <span className="text-lg">{d.emoji}</span>
+              <span className="min-w-0 flex-1">
+                <span className="font-semibold">{d.name}</span>
+                <span className="block text-[11px] text-ink-3">Instamart · {d.packLabel}</span>
+              </span>
+              <span className="text-ink-3">{d.qty} ×</span>
+              <span className="w-14 text-right font-semibold">{inr(d.total)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {c.notes.length > 0 && (
+        <div className="px-3 pb-1 pt-2 text-[11px] text-ink-3">
+          {c.notes.map((n) => (
+            <div key={n}>• {n}</div>
+          ))}
+        </div>
+      )}
+      <div className="flex items-center gap-2 border-t border-line px-3 py-2">
+        <button disabled={busy} onClick={onSwap} className="rounded-full bg-brand-soft px-3 py-1.5 text-[12px] font-extrabold text-brand">
+          ⇄ Swap
+        </button>
+        {c.course === "drink" && (
+          <button
+            disabled={busy}
+            onClick={() => run([{ op: "set_source", courseId: c.id, source: c.source === "instamart" ? "restaurant" : "instamart" }])}
+            className="rounded-full bg-[#f2f2f7] px-3 py-1.5 text-[12px] font-bold text-ink-2"
+          >
+            {c.source === "instamart" ? "From a restaurant" : "From Instamart"}
+          </button>
+        )}
+        {c.locked && (
+          <button
+            disabled={busy}
+            onClick={() => run([{ op: "unlock", courseId: c.id }])}
+            className="rounded-full bg-[#f2f2f7] px-3 py-1.5 text-[12px] font-bold text-ink-2"
+          >
+            Let Swiggy choose
+          </button>
+        )}
+        <button
+          disabled={busy}
+          onClick={() => run([{ op: "remove_course", courseId: c.id }])}
+          className="ml-auto text-[12px] font-bold text-ink-3"
+        >
+          Remove
+        </button>
+      </div>
+    </section>
+  );
+}
 
-      <Link href="/clubs/new" className="block py-2 text-center text-[13px] font-bold text-brand">
-        Edit diet split or notes
-      </Link>
+function QtyStepper({ qty, disabled, onChange }: { qty: number; disabled: boolean; onChange: (q: number) => void }) {
+  return (
+    <div className="inline-flex h-7 items-center rounded-lg border border-line text-veg">
+      <button disabled={disabled || qty <= 1} className="w-7 text-base font-bold disabled:opacity-30" onClick={() => onChange(qty - 1)}>
+        −
+      </button>
+      <span className="w-6 text-center text-[12px] font-extrabold text-ink">{qty}</span>
+      <button disabled={disabled} className="w-7 text-base font-bold" onClick={() => onChange(qty + 1)}>
+        +
+      </button>
     </div>
   );
 }
 
-function Line({ l }: { l: PlanLine }) {
+function SwapSheet({
+  course,
+  ev,
+  res,
+  onClose,
+  onPick,
+}: {
+  course: CourseView;
+  ev: EventInput;
+  res: MenuResult;
+  onClose: () => void;
+  onPick: (ops: MenuOp[]) => void;
+}) {
+  const [options, setOptions] = useState<CourseOption[] | null>(null);
+  useEffect(() => {
+    fetch("/api/menu/options", { method: "POST", body: JSON.stringify({ event: ev, spec: res.spec, courseId: course.id }) })
+      .then((r) => r.json())
+      .then((d) => setOptions(d.options ?? []))
+      .catch(() => setOptions([]));
+  }, [ev, res.spec, course.id]);
+  const cuisines = course.source === "restaurant" && course.course !== "drink" ? CUISINES : [];
   return (
-    <li className="flex items-start gap-2 py-2.5">
-      <span className="mt-1">
-        <DietMark veg={l.isVeg} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-semibold leading-snug">{l.name}</div>
-        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-          <span className="rounded bg-[#f2f2f7] px-1.5 py-0.5 font-semibold text-ink-2">
-            {GROUP_LABEL[l.group]} · {l.people} people
-          </span>
-          {l.group === "jain" && l.jain === "tagged" && (
-            <span className="rounded bg-veg/10 px-1.5 py-0.5 font-semibold text-veg">Related to Jain</span>
-          )}
-          {l.group === "jain" && l.jain === "inferred" && (
-            <span className="rounded bg-warn-soft px-1.5 py-0.5 font-semibold text-warn">Jain? confirm</span>
-          )}
-          {l.nong && <span className="font-semibold text-[#d88400]">No Onion No Garlic</span>}
-          {l.fallback && <span className="rounded bg-warn-soft px-1.5 py-0.5 font-semibold text-warn">Veg swap</span>}
-          {l.kind === "side" && <span className="text-ink-3">Side</span>}
-        </div>
+    <Sheet title={`Swap the ${COURSE_LABEL[course.course].toLowerCase()}`} onClose={onClose} tall>
+      {cuisines.length > 0 && (
+        <>
+          <div className="mb-1.5 text-[12px] font-bold text-ink-3">Cuisine</div>
+          <div className="no-scrollbar -mx-4 mb-3 flex gap-2 overflow-x-auto px-4">
+            {(["any", ...cuisines] as (Cuisine | "any")[]).map((cu) => (
+              <button
+                key={cu}
+                onClick={() => onPick([{ op: "set_cuisine", courseId: course.id, cuisine: cu }])}
+                className={`shrink-0 rounded-full px-3 py-1.5 text-[12px] font-bold ring-1 ${
+                  course.cuisine === cu ? "bg-ink text-white ring-ink" : "bg-white text-ink-2 ring-line"
+                }`}
+              >
+                {CUISINE_LABEL[cu]}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="mb-1.5 text-[12px] font-bold text-ink-3">Dishes nearby · price change for the whole event</div>
+      {!options && <div className="animate-pulse py-6 text-center text-[13px] text-ink-3">Finding options…</div>}
+      {options?.length === 0 && <div className="py-6 text-center text-[13px] text-ink-3">No other options for this course.</div>}
+      <div className="space-y-2">
+        {options?.map((o) => (
+          <button
+            key={o.id}
+            disabled={o.current}
+            onClick={() => onPick([{ op: "pick", courseId: course.id, picks: o.picks }])}
+            className={`flex w-full items-center gap-3 rounded-2xl p-3 text-left ring-1 ${o.current ? "bg-veg/5 ring-veg/40" : "bg-white ring-line"}`}
+          >
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-bold leading-snug">{o.label}</div>
+              <div className="mt-0.5 flex items-center gap-1 text-[11px] text-ink-3">
+                <span className="truncate">{o.restaurantName}</span>
+                {o.rating ? <StarBadge rating={o.rating} /> : null}
+              </div>
+              {o.detail && <div className="mt-0.5 text-[11px] text-ink-3">{o.detail}</div>}
+            </div>
+            <div className="shrink-0 text-right">
+              {o.current ? (
+                <span className="text-[12px] font-extrabold text-veg">Current</span>
+              ) : (
+                <span className={`text-[13px] font-extrabold ${o.delta > 0 ? "text-warn" : "text-veg"}`}>
+                  {o.delta > 0 ? "+" : o.delta < 0 ? "−" : "±"}
+                  {inr(Math.abs(o.delta))}
+                </span>
+              )}
+              <div className="text-[10px] text-ink-3">{inr(o.perHead)}/head</div>
+            </div>
+          </button>
+        ))}
       </div>
-      <div className="shrink-0 text-right text-[13px]">
-        <div className="font-semibold">{inr(l.total)}</div>
-        <div className="text-[11px] text-ink-3">
-          {l.qty} × ₹{l.unitPrice}
-        </div>
+    </Sheet>
+  );
+}
+
+function AddCourseSheet({ have, onClose, onAdd }: { have: Course[]; onClose: () => void; onAdd: (op: MenuOp) => void }) {
+  const [course, setCourse] = useState<Course | null>(null);
+  const [keyword, setKeyword] = useState("");
+  return (
+    <Sheet title="Add a course" onClose={onClose}>
+      <div className="grid grid-cols-3 gap-2">
+        {COURSES.map((c) => (
+          <button
+            key={c}
+            onClick={() => (c === "drink" ? onAdd({ op: "add_course", course: c }) : setCourse(c))}
+            className={`rounded-2xl p-3 text-center ring-1 ${course === c ? "bg-brand-soft ring-brand" : "bg-white ring-line"}`}
+          >
+            <div className="text-2xl">{COURSE_EMOJI[c]}</div>
+            <div className="mt-1 text-[12px] font-bold">{COURSE_LABEL[c]}</div>
+            {have.includes(c) && <div className="text-[10px] text-ink-3">add another</div>}
+          </button>
+        ))}
       </div>
-    </li>
+      {course && (
+        <>
+          <div className="mb-1.5 mt-4 text-[12px] font-bold text-ink-3">Cuisine</div>
+          <div className="flex flex-wrap gap-2">
+            {(["any", ...CUISINES] as (Cuisine | "any")[]).map((cu) => (
+              <button
+                key={cu}
+                onClick={() => onAdd({ op: "add_course", course, cuisine: cu, keyword: keyword.trim().toLowerCase() || undefined })}
+                className="rounded-full bg-white px-3 py-1.5 text-[12px] font-bold text-ink-2 ring-1 ring-line"
+              >
+                {CUISINE_LABEL[cu]}
+              </button>
+            ))}
+          </div>
+          <div className="mb-1.5 mt-4 text-[12px] font-bold text-ink-3">Or a specific dish</div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (keyword.trim()) onAdd({ op: "add_course", course, keyword: keyword.trim().toLowerCase() });
+            }}
+            className="flex gap-2"
+          >
+            <input
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder="e.g. gulab jamun"
+              className="min-w-0 flex-1 rounded-xl bg-[#f2f2f7] px-3 py-2.5 text-[14px] outline-none"
+            />
+            <button className="rounded-xl bg-brand px-4 text-[13px] font-extrabold text-white">Add</button>
+          </form>
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+const CHAT_IDEAS = ["Make it cheaper", "Add a dessert", "Make the starter Chinese", "Swap the main to biryani", "Fewer restaurants please"];
+
+function ChatSheet({
+  ev,
+  res,
+  chat,
+  setChat,
+  onResult,
+  onClose,
+}: {
+  ev: EventInput;
+  res: MenuResult;
+  chat: ChatMessage[];
+  setChat: (f: (c: ChatMessage[]) => ChatMessage[]) => void;
+  onResult: (r: MenuResult, e: EventInput) => void;
+  onClose: () => void;
+}) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const endRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [chat, busy]);
+
+  async function send(raw: string) {
+    const t = raw.trim();
+    if (!t || busy) return;
+    setText("");
+    setChat((c) => [...c, { role: "me", text: t }]);
+    setBusy(true);
+    try {
+      const history = chat.slice(-6).map((m) => ({ role: m.role === "me" ? "user" : "assistant", text: m.text }));
+      const r = await fetch("/api/menu/chat", { method: "POST", body: JSON.stringify({ event: ev, spec: res.spec, message: t, history }) });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error);
+      setChat((c) => [...c, { role: "bot", text: data.reply, changes: data.changes, money: data.money }]);
+      if (data.applied) onResult(data.result, data.event);
+    } catch {
+      setChat((c) => [...c, { role: "bot", text: "Sorry, something went wrong. Try again, or use Swap on the menu." }]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet title="✦ Ask Swiggy" onClose={onClose} tall>
+      <div className="space-y-2 pb-2">
+        {chat.length === 0 && (
+          <Bubble
+            m={{
+              role: "bot",
+              text: "Tell me what to change: a cuisine, a dish, a course, quantities or the budget. I'll update the menu and re-check the total.",
+            }}
+          />
+        )}
+        {chat.map((m, i) => (
+          <Bubble key={i} m={m} />
+        ))}
+        {busy && <Typing label="Updating the menu…" />}
+        <div ref={endRef} />
+      </div>
+      <div className="sticky bottom-0 -mx-4 bg-white px-4 pt-2">
+        <div className="no-scrollbar -mx-4 mb-2 flex gap-2 overflow-x-auto px-4">
+          {CHAT_IDEAS.map((idea) => (
+            <button
+              key={idea}
+              disabled={busy}
+              onClick={() => send(idea)}
+              className="shrink-0 rounded-full bg-brand-soft px-3 py-1.5 text-[12px] font-bold text-brand disabled:opacity-40"
+            >
+              {idea}
+            </button>
+          ))}
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(text);
+          }}
+          className="flex gap-2"
+        >
+          <input
+            autoFocus
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="e.g. paneer instead of dal for the main"
+            className="min-w-0 flex-1 rounded-2xl bg-[#f2f2f7] px-4 py-3 text-[14px] outline-none"
+          />
+          <button
+            disabled={!text.trim() || busy}
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-brand text-lg font-bold text-white disabled:opacity-30"
+          >
+            ↑
+          </button>
+        </form>
+      </div>
+    </Sheet>
+  );
+}
+
+function Supplies({ plan }: { plan: Plan }) {
+  const lines = plan.supplies!.lines.filter((l) => l.course !== "drink");
+  return (
+    <section className="overflow-hidden rounded-3xl bg-white">
+      <div className="flex items-center gap-3 border-b border-line bg-mart p-3">
+        <span className="grid h-11 w-11 place-items-center rounded-xl bg-white text-2xl">🧺</span>
+        <div className="flex-1">
+          <div className="text-[15px] font-extrabold">Supplies</div>
+          <div className="text-xs text-ink-3">Instamart · arrives in ~10 mins</div>
+        </div>
+        <div className="text-[15px] font-extrabold">{inr(lines.reduce((s, l) => s + l.total, 0))}</div>
+      </div>
+      <ul className="divide-y divide-line px-3">
+        {lines.map((s) => (
+          <li key={s.productId} className="flex items-center gap-2 py-2.5 text-[13px]">
+            <span className="text-lg">{s.emoji}</span>
+            <span className="flex-1">
+              <span className="font-semibold">{s.name}</span>
+              <span className="block text-xs text-ink-3">{s.packLabel}</span>
+            </span>
+            <span className="text-ink-3">{s.qty} ×</span>
+            <span className="w-14 text-right font-semibold">{inr(s.total)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Where it comes from: one order per restaurant, plus Instamart, with fees. */
+function Orders({ plan }: { plan: Plan }) {
+  return (
+    <section className="rounded-3xl bg-white p-4">
+      <div className="text-[14px] font-extrabold">
+        {plan.orders.length + (plan.supplies ? 1 : 0)} deliveries, all arriving before the event
+      </div>
+      <ul className="mt-2 space-y-2.5">
+        {plan.orders.map((o) => (
+          <li key={o.restaurantId} className="flex items-center gap-3">
+            <DishTile emoji={o.emoji} hue={o.hue} imageUrl={o.imageUrl} className="h-9 w-9 rounded-lg [&>span]:text-lg" />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[13px] font-bold">{o.restaurantName}</div>
+              <div className="text-[11px] text-ink-3">
+                items {inr(o.itemTotal)} · delivery {inr(o.deliveryFee)} · fee {inr(o.platformFee)} · GST {inr(o.gst)}
+              </div>
+            </div>
+            <div className="text-[13px] font-extrabold">{inr(o.total)}</div>
+          </li>
+        ))}
+        {plan.supplies && (
+          <li className="flex items-center gap-3">
+            <span className="grid h-9 w-9 place-items-center rounded-lg bg-mart text-lg">🛒</span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-bold">Instamart{plan.supplies.lines.some((l) => l.course === "drink") ? ": drinks & supplies" : ""}</div>
+              <div className="text-[11px] text-ink-3">
+                items {inr(plan.supplies.itemTotal)} · handling {inr(plan.supplies.handlingFee)}
+              </div>
+            </div>
+            <div className="text-[13px] font-extrabold">{inr(plan.supplies.total)}</div>
+          </li>
+        )}
+      </ul>
+      {plan.notes.length > 0 && (
+        <ul className="mt-3 space-y-0.5 border-t border-line pt-2 text-[11px] text-ink-3">
+          {plan.notes.map((n) => (
+            <li key={n}>• {n}</li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

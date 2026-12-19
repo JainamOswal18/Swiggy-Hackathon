@@ -1,5 +1,6 @@
 import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import { getEvent } from "@/lib/store";
+import { instamartLabel } from "@/lib/planner";
 
 /** F5: one-page reimbursement bill. Standard PDF fonts have no ₹ glyph, so amounts use "Rs.". */
 const rs = (n: number) => "Rs. " + Math.round(n).toLocaleString("en-IN");
@@ -77,8 +78,8 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   if (plan.supplies) {
     rule();
     y -= 12;
-    text("Instamart supplies", L, 10, bold);
-    right(`Order ${orderIds.get("Instamart supplies") ?? "-"}`, R, 8, font, MUTED);
+    text(instamartLabel(plan), L, 10, bold);
+    right(`Order ${ev.orders.find((o) => o.domain === "im")?.orderId ?? "-"}`, R, 8, font, MUTED);
     y -= 14;
     for (const s of plan.supplies.lines) {
       text(`${s.qty} x`, L, 9, font, MUTED);

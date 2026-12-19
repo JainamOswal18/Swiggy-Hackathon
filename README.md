@@ -9,14 +9,19 @@ College clubs feed 40 to 100 people at events on a fixed budget, across several 
 ## Demo flow
 
 1. **Swiggy home → Party tab → Swiggy for Clubs.**
-2. **Plan event food.** Import RSVPs from Swiggy Scenes (simulated), or enter the headcount, budget per head and diet split (veg / Jain / non-veg) by hand.
-3. **Pick a plan.** You get up to three plans: *Fewest restaurants*, *Top rated* and *Best value*. Each one splits orders across restaurants and adds Instamart supplies (plates, cups, spoons, napkins, water). Lower the budget and the plans change. If no plan fits, the app says how much you're short and suggests a budget or headcount that works.
-4. **Confirm Jain dishes.** Dishes that are Jain only by inference need a tick from the organiser before checkout.
-5. **Checkout.** Places one order per restaurant plus one Instamart order. Club credit can cover up to 30% of the bill.
-6. **Event page.** Order tracking, and the event QR with live sign-ups and credit.
-7. **Reimbursement bill.** One bill for all orders (in the app and as a PDF with sign-off lines). Send it to the faculty coordinator and follow it to *Reimbursed* (simulated).
-8. **Attendee page** (opened by the QR). Joining Student Rewards earns the club ₹50 of credit, once per student per club per term.
-9. **Club home.** Credit balance, past events and bills.
+2. **Plan event food.** Import RSVPs from Swiggy Scenes (simulated), or enter the headcount, budget per head (₹120 by default) and diet split (veg / Jain / non-veg) by hand.
+3. **What should we serve?** The app asks one question at a time: the spread (snacks, a meal, a full spread or your own courses), cuisines, which cuisine goes with which course, drinks (Instamart or restaurants, and which kinds), Jain handling, what non-veg guests get, what matters most (taste, budget or fewer deliveries), and allergies or must-have dishes. Tap a chip or type a sentence: *"Chinese starters, a North Indian main and cold drinks from Instamart"* answers several questions at once. Follow-ups depend on what restaurants near the venue actually serve.
+4. **Build the menu.** One card per course, each from whichever restaurant suits it: the starter from a Chinese place, the main from a North Indian one, Jain dishes from a Jain kitchen, drinks from Instamart. For each course you can:
+   - **Swap** it: change the cuisine, or pick any dish nearby, with the exact price change shown;
+   - change quantities, remove it, or **add a course**;
+   - set the priority (*Best taste*, *Stretch budget*, *Fewest deliveries*).
+   The budget bar updates on every change. When the menu is over budget, the app lists ways to fit (*Make it fit · 2 changes*, *Skip the starter*, a cheaper dish). Dishes that are Jain only by inference need a tick from the organiser before checkout.
+5. **Ask Swiggy.** A chat on the menu takes plain requests: *"make the starter South Indian"*, *"add gulab jamun for dessert"*, *"save ₹500"*, *"is the main Jain friendly?"*. It edits the menu and lists what changed, with the new total.
+6. **Checkout.** Places one order per restaurant plus one Instamart order. Club credit can cover up to 30% of the bill.
+7. **Event page.** Order tracking, and the event QR with live sign-ups and credit.
+8. **Reimbursement bill.** One bill for all orders (in the app and as a PDF with sign-off lines). Send it to the faculty coordinator and follow it to *Reimbursed* (simulated).
+9. **Attendee page** (opened by the QR). Joining Student Rewards earns the club ₹50 of credit, once per student per club per term.
+10. **Club home.** Credit balance, past events and bills.
 
 ## Run it
 
@@ -38,21 +43,27 @@ On a laptop the app shows inside a phone frame; on a phone it fills the screen.
 Phone UI (Next.js App Router, React, Tailwind)
         │
         ▼
-/api/plan ── Swiggy MCP client ──► Food + Instamart MCP servers
+/api/menu ── Swiggy MCP client ──► Food + Instamart MCP servers
    │          (@modelcontextprotocol/sdk)   (local sandbox stub · staging when allowlisted)
    │
-   ├─ Gemini 2.5 Flash: reads menus, infers Jain dishes, applies allergy notes, flags non-meal items
+   ├─ Gemini 2.5 Flash: reads menus, infers Jain dishes, applies allergy notes,
+   │    sorts dishes the menu doesn't place into a course and cuisine
    │    (structured JSON output; keyword rules if Gemini is unavailable)
    │
-   └─ Planner (plain TypeScript): every combination of up to 4 restaurants,
-        portions per diet group, fees, GST and supplies, checked against the budget
+   └─ Menu solver (plain TypeScript): a restaurant per course (and a second one for
+        non-veg mains when it helps), at most 4 restaurants, portions per diet group,
+        fees, GST, drinks and supplies, checked against the budget
+
+/api/intake ── Gemini turns a typed answer into preferences (checked against fixed choices)
+/api/menu/options ── every alternative for one course, with its exact price change
+/api/menu/chat ── Gemini turns a request into menu edits; code applies and prices them
 
 /api/orders ── MCP: update_food_cart → place_food_order (per restaurant), update_cart → checkout (Instamart)
 /api/orders/track ── MCP: track_food_order / track_order (every 10 s)
 /api/events/[id]/bill ── PDF (pdf-lib) · /qr ── QR (qrcode) · /signup ── credit ledger · /reimburse
 ```
 
-- **The AI never does the maths.** Gemini only labels dishes. Every total, fee and budget check is plain code, so plans always add up.
+- **The AI never does the maths.** Gemini labels dishes and turns words into a fixed set of edits (*pick this dish*, *change the cuisine*, *add a course*, *save ₹500*…). Code checks every edit against the menu data, then works out each total, fee and budget check, so the menu always adds up. The chat never states a price itself.
 - **Jain, the hard part.** Swiggy menus only say veg or non-veg. A dish counts as Jain when it's in a Jain category or named Jain (*tagged*). It's *inferred* when Gemini finds its name or description says it's made without onion and garlic. Jain food also avoids root vegetables, which a menu rarely states, so inferred dishes are marked in the plan and need the organiser's tick. The planner prefers tagged dishes.
 - **Swiggy MCP.** The sandbox stub (`src/lib/swiggy/stub.ts`) uses the same tool names and response shapes as Swiggy's Food and Instamart MCP servers. Pointing `SWIGGY_MCP_BASE` at Swiggy staging needs no code change; sign-in there uses Swiggy's OAuth (phone + OTP).
 
@@ -71,8 +82,11 @@ Phone UI (Next.js App Router, React, Tailwind)
 
 ```
 src/app/                 screens (home, party, clubs/*, join/[id]) and API routes
-src/lib/planner.ts       budget planner
-src/lib/gemini.ts        Gemini review (Jain, allergies, non-meal items) + rule fallback
+src/lib/menu/solver.ts   menu solver: courses, restaurants, portions, budget, edits, ways to fit
+src/lib/menu/intake.ts   the question-by-question intake
+src/lib/menu/ai.ts       Gemini for typed answers and the Ask Swiggy chat (+ keyword fallback)
+src/lib/planner.ts       fees, GST, portions and Instamart supplies
+src/lib/gemini.ts        Gemini menu review (Jain, allergies, course and cuisine) + rule fallback
 src/lib/swiggy/          MCP client, sandbox stub, config (production blocked), data loader
 src/lib/store.ts         events, sign-ups and club credit
 ```

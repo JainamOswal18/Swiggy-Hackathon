@@ -79,10 +79,18 @@ function menuCategories(r: Restaurant) {
   const cats: { title: string; items: ReturnType<typeof item>[] }[] = [];
   const jain = r.menu.filter((i) => i.jain === "tagged");
   if (jain.length) cats.push({ title: "Related to Jain", items: jain.map(item) });
-  const mains = r.menu.filter((i) => i.kind === "main" && i.jain !== "tagged");
-  if (mains.length) cats.push({ title: "Recommended", items: mains.map(item) });
-  const sides = r.menu.filter((i) => i.kind === "side" && i.jain !== "tagged");
-  if (sides.length) cats.push({ title: "Sides & Desserts", items: sides.map(item) });
+  // Every dish also sits in its course section, as in the Swiggy app.
+  const sections: [string, Restaurant["menu"][number]["course"]][] = [
+    ["Soups", "soup"],
+    ["Starters", "starter"],
+    ["Main Course", "main"],
+    ["Desserts", "dessert"],
+    ["Beverages", "drink"],
+  ];
+  for (const [title, course] of sections) {
+    const items = r.menu.filter((i) => i.course === course);
+    if (items.length) cats.push({ title, items: items.map(item) });
+  }
   return cats;
 }
 
@@ -262,8 +270,8 @@ export function buildStubServer(server: "food" | "im") {
       "search_products",
       { description: "Search Instamart products", inputSchema: { query: z.string(), offset: z.number().optional(), ...location } },
       async ({ query }) => {
-        const words = query.toLowerCase().split(/\s+/);
-        const hits = SUPPLIES.filter((p) => words.some((w) => w.length > 2 && p.name.toLowerCase().includes(w.replace(/s$/, ""))));
+        const words = query.toLowerCase().split(/\s+/).filter((w) => w.length > 2 && !/^(litre|liter|pack|drink)$/.test(w));
+        const hits = SUPPLIES.filter((p) => words.some((w) => p.name.toLowerCase().includes(w.replace(/s$/, ""))));
         return reply(
           {
             query,
@@ -279,7 +287,7 @@ export function buildStubServer(server: "food" | "im") {
                 {
                   spinId: `${p.id}-spin`,
                   skuId: `${p.id}-sku`,
-                  quantityDescription: p.id === "p-water" ? "5 l" : `${p.unitsPerPack} Pieces`,
+                  quantityDescription: p.qtyDesc ?? `${p.unitsPerPack} Pieces`,
                   price: { mrp: Math.round(p.price * 1.25), offerPrice: p.price },
                   isInStockAndAvailable: true,
                 },

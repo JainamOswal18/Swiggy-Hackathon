@@ -1,9 +1,9 @@
 import "server-only";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { MenuItem, Product, Restaurant } from "../types";
+import { courseOf, cuisineOf } from "../menu/classify";
+import type { DrinkKind, MenuItem, Product, Restaurant } from "../types";
 import { callTool } from "./mcp";
-import { isSideName, SIDE_RE } from "./side-words";
 
 /**
  * Live Swiggy data through the Food and Instamart MCP servers.
@@ -27,19 +27,34 @@ async function loc(): Promise<{ addressId: string }> {
   return { addressId };
 }
 
-const FOOD_QUERIES = ["jain", "thali", "biryani", "rolls", "pav bhaji", "pulao"];
-/** Shops that sell only these aren't a meal for an event */
-const NON_MEAL = /^(sweets|desserts|beverages|bakery|ice cream|tea|coffee|snacks|juices|cafe|mithai)$/i;
-const MAX_RESTAURANTS = 8;
+/** One search per cuisine and course the menu builder offers */
+const FOOD_QUERIES = ["jain", "north indian", "south indian", "chinese", "biryani", "street food", "rolls", "desserts"];
+const MAX_RESTAURANTS = 12;
 const DEFAULT_DELIVERY_FEE = 40; // real fee comes from the cart
 const DEFAULT_MAX_MEALS = 50; // assumption until restaurants confirm bulk capacity
 
-const SUPPLY_QUERIES: { query: string; match: RegExp; name: string; emoji: string; perPerson: number; kind: "count" | "litre" }[] = [
+const SUPPLY_QUERIES: {
+  query: string;
+  match: RegExp;
+  name: string;
+  emoji: string;
+  /** Units (pieces, or litres) per person */
+  perPerson: number;
+  kind: "count" | "litre";
+  drink?: DrinkKind;
+}[] = [
   { query: "paper plates", match: /plate/i, name: "Paper plates", emoji: "🍽️", perPerson: 1, kind: "count" },
   { query: "paper cups", match: /\bcups?\b/i, name: "Paper cups", emoji: "🥤", perPerson: 1, kind: "count" },
   { query: "disposable spoons", match: /spoon/i, name: "Disposable spoons", emoji: "🥄", perPerson: 1, kind: "count" },
   { query: "tissue napkins", match: /napkin|tissue/i, name: "Tissue napkins", emoji: "🧻", perPerson: 1, kind: "count" },
   { query: "packaged drinking water 5 litre", match: /water/i, name: "Drinking water", emoji: "💧", perPerson: 0.25, kind: "litre" },
+  // Drinks course: a serving is about 250 ml (200 ml packs for buttermilk, 180 ml for coffee)
+  { query: "fruit juice 1 litre", match: /juice/i, name: "Fruit juice", emoji: "🧃", perPerson: 0.25, kind: "litre", drink: "juice" },
+  { query: "mango drink", match: /mango/i, name: "Mango drink", emoji: "🥭", perPerson: 0.25, kind: "litre", drink: "juice" },
+  { query: "cola 2.25 litre", match: /cola|soft drink|cold drink/i, name: "Cola", emoji: "🥤", perPerson: 0.25, kind: "litre", drink: "soft" },
+  { query: "orange soda", match: /orange|soda/i, name: "Orange soda", emoji: "🍊", perPerson: 0.25, kind: "litre", drink: "soft" },
+  { query: "masala buttermilk", match: /buttermilk|chaas/i, name: "Buttermilk", emoji: "🥛", perPerson: 0.2, kind: "litre", drink: "buttermilk" },
+  { query: "cold coffee", match: /coffee/i, name: "Cold coffee", emoji: "☕", perPerson: 0.18, kind: "litre", drink: "coffee" },
 ];
 
 const CACHE_TTL = 30 * 60 * 1000;
@@ -114,8 +129,6 @@ async function searchRestaurants(): Promise<Obj[]> {
         if (!id || seen.has(id)) continue;
         const status = str(r.availabilityStatus).toUpperCase();
         if (status && status !== "OPEN") continue;
-        const cuisines = Array.isArray(r.cuisines) ? (r.cuisines as unknown[]).map(str) : [];
-        if (cuisines.length && cuisines.every((c) => NON_MEAL.test(c.trim()))) continue;
         seen.set(id, r);
       }
     } catch (err) {
@@ -128,8 +141,11 @@ async function searchRestaurants(): Promise<Obj[]> {
     .slice(0, MAX_RESTAURANTS);
 }
 
-function menuItems(menu: unknown): MenuItem[] {
-  const out: MenuItem[] = [];
+/** Category titles that say nothing about the course */
+const GENERIC_CAT = /\b(jain|recommended|bestsellers?|popular|top picks|offers|new)\b/i;
+
+function menuItems(menu: unknown, restaurantCuisines: string): (MenuItem & { fromCategory: boolean })[] {
+  const out: (MenuItem & { fromCategory: boolean })[] = [];
   const categories = findArray(menu, ["categories", "menu", "sections"]);
   const groups = categories.length ? categories : [{ items: findArray(menu, ["items", "dishes"]) }];
   for (const c of groups) {
@@ -144,6 +160,8 @@ function menuItems(menu: unknown): MenuItem[] {
       const isVeg = i.isVeg === true || i.isVeg === 1 || i.veg === true;
       const jainNamed = /\bjain\b/i.test(name) || /\bjain\b/i.test(cat);
       const nong = /no onion,? (and )?no garlic|without onion,? (and |or )?garlic|no onion no garlic/i.test(`${name} ${desc}`);
+      const fromCategory = Boolean(cat) && !GENERIC_CAT.test(cat) && courseOf("", cat).sure;
+      const { course, sure } = courseOf(name, GENERIC_CAT.test(cat) ? "" : cat);
       out.push({
         id: str(i.id ?? i.menu_item_id),
         name,
@@ -154,8 +172,11 @@ function menuItems(menu: unknown): MenuItem[] {
         description: desc,
         serves: serves(name, desc),
         rating: Number.isFinite(num(i.rating)) ? num(i.rating) : undefined,
-        kind: isSideName(name) || (SIDE_RE.test(cat) && !/jain|recommended|best/i.test(cat)) ? "side" : "main",
+        course,
+        cuisine: cuisineOf(name, restaurantCuisines),
+        guessed: !sure,
         imageUrl: str(i.imageUrl) || undefined,
+        fromCategory,
       });
     }
   }
@@ -164,19 +185,19 @@ function menuItems(menu: unknown): MenuItem[] {
 
 async function loadRestaurant(r: Obj): Promise<Restaurant | null> {
   const id = str(r.id);
-  const items: MenuItem[] = [];
+  const cuisines = Array.isArray(r.cuisines) ? (r.cuisines as unknown[]).map(str).join(", ") : str(r.cuisines);
+  const items: (MenuItem & { fromCategory: boolean })[] = [];
   for (const page of [1, 2, 3]) {
     try {
       const menu = await callTool<Obj>("food", "get_restaurant_menu", { restaurantId: id, ...(await loc()), page, pageSize: 8 });
-      items.push(...menuItems(menu));
+      items.push(...menuItems(menu, cuisines));
       if (menu.hasMore !== true) break;
     } catch (err) {
       console.warn(`get_restaurant_menu ${id} p${page} failed:`, err);
       break;
     }
   }
-  if (!items.some((i) => i.kind === "main")) return null;
-  const cuisines = Array.isArray(r.cuisines) ? (r.cuisines as unknown[]).map(str).join(", ") : str(r.cuisines);
+  if (!items.length) return null;
   const [emoji, hue] = art(`${cuisines} ${str(r.name)}`);
   const eta = num(r.deliveryTimeMinutes);
   return {
@@ -200,10 +221,25 @@ async function loadRestaurant(r: Obj): Promise<Restaurant | null> {
   };
 }
 
-function dedupe(items: MenuItem[]) {
-  const m = new Map<string, MenuItem>();
-  for (const i of items) if (!m.has(i.id)) m.set(i.id, i);
-  return [...m.values()];
+/**
+ * A dish can appear twice (e.g. "Related to Jain" and "Starters"): keep the
+ * Jain tag from one and the course from the section that names a course.
+ */
+function dedupe(items: (MenuItem & { fromCategory: boolean })[]): MenuItem[] {
+  const m = new Map<string, MenuItem & { fromCategory: boolean }>();
+  for (const i of items) {
+    const prev = m.get(i.id);
+    if (!prev) m.set(i.id, i);
+    else {
+      const jain = prev.jain === "tagged" || i.jain === "tagged" ? "tagged" : prev.jain;
+      m.set(i.id, i.fromCategory && !prev.fromCategory ? { ...i, jain } : { ...prev, jain });
+    }
+  }
+  return [...m.values()].map((i) => {
+    const out: Partial<MenuItem & { fromCategory: boolean }> = { ...i };
+    delete out.fromCategory;
+    return out as MenuItem;
+  });
 }
 
 /* ---------- Instamart ---------- */
@@ -247,10 +283,12 @@ async function searchSupplies(): Promise<Product[]> {
                 name: str(prod.displayName) || s.name,
                 packLabel: desc || `${units}`,
                 price: Math.round(price),
-                unitsPerPack: Math.max(1, Math.floor(people)),
+                unitsPerPack: Math.max(1, Math.floor(people + 1e-9)),
                 perPerson: 1,
                 emoji: s.emoji,
                 imageUrl: str(v.imageUrl ?? prod.imageUrl) || undefined,
+                category: s.drink ? "drink" : "supply",
+                drinkKind: s.drink,
               },
             };
           }

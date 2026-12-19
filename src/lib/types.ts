@@ -1,5 +1,14 @@
 export type DietGroup = "jain" | "veg" | "nonveg";
 
+/** Courses an event menu is built from */
+export type Course = "soup" | "starter" | "main" | "dessert" | "drink";
+export const COURSES: Course[] = ["soup", "starter", "main", "dessert", "drink"];
+
+export type Cuisine = "north" | "south" | "chinese" | "street" | "biryani" | "fastfood";
+export const CUISINES: Cuisine[] = ["north", "south", "chinese", "street", "biryani", "fastfood"];
+
+export type DrinkKind = "juice" | "soft" | "buttermilk" | "coffee";
+
 /** How we know an item is Jain-safe. "tagged" = the restaurant lists it under
  * "Related to Jain" or labels it "No Onion No Garlic". "inferred" = only its
  * name or description suggests it, so the organiser must confirm. */
@@ -17,7 +26,10 @@ export interface MenuItem {
   /** People one unit feeds */
   serves: number;
   rating?: number;
-  kind: "main" | "side";
+  course: Course;
+  cuisine: Cuisine;
+  /** Course and cuisine were guessed from the name (live menus); Gemini may correct them */
+  guessed?: boolean;
   imageUrl?: string;
 }
 
@@ -54,6 +66,11 @@ export interface Product {
   perPerson: number;
   emoji: string;
   imageUrl?: string;
+  /** Plates, cups etc. are "supply"; drinks are sold by serving (250 ml) */
+  category?: "supply" | "drink";
+  drinkKind?: DrinkKind;
+  /** Pack size as Instamart writes it, e.g. "1 l" (sandbox stub only) */
+  qtyDesc?: string;
 }
 
 export interface EventInput {
@@ -73,7 +90,9 @@ export interface PlanLine {
   itemId: string;
   name: string;
   group: DietGroup;
-  kind: "main" | "side";
+  /** Shown instead of the group name when several groups share the line */
+  groupLabel?: string;
+  course: Course;
   qty: number;
   unitPrice: number;
   total: number;
@@ -103,6 +122,7 @@ export interface RestaurantOrder {
 
 export interface SuppliesLine {
   productId: string;
+  course?: "drink";
   name: string;
   packLabel: string;
   emoji: string;
@@ -129,6 +149,8 @@ export interface Plan {
   notes: string[];
   /** Items the organiser must confirm (inferred Jain) */
   confirm: string[];
+  /** The menu, course by course (same lines as orders, grouped for display) */
+  courses?: CourseView[];
 }
 
 export type PlanResult =
@@ -141,3 +163,116 @@ export type PlanResult =
       suggestBudgetPerHead: number;
       suggestHeadcount: number;
     };
+
+/* ---------- Menu builder ---------- */
+
+export type Priority = "value" | "rated" | "fewest";
+
+/** What the organiser told us in the question-by-question intake */
+export interface MenuPrefs {
+  courses: Course[];
+  cuisines: Cuisine[];
+  /** Cuisine per course, when more than one cuisine was picked */
+  courseCuisine: Partial<Record<Course, Cuisine | "any">>;
+  drinksFrom: "instamart" | "restaurant";
+  drinkKinds: DrinkKind[];
+  /** "every": a Jain option in every course; "main": a Jain main is enough */
+  jainMode: "every" | "main";
+  nonvegPref: "chicken" | "egg" | "any" | "veg";
+  priority: Priority;
+  /** Dishes they asked for by name, e.g. "pav bhaji" */
+  mustHave: string[];
+  /** Words to keep off the menu, e.g. "mushroom" */
+  avoid: string[];
+  /** Allergy and other notes for the menu check */
+  note: string;
+}
+
+/** One course of the menu as the organiser wants it; unset fields are chosen by the solver */
+export interface CourseSpec {
+  id: string;
+  course: Course;
+  cuisine: Cuisine | "any";
+  /** With cuisine "any": limit to these (the cuisines the organiser picked) */
+  allowed?: Cuisine[];
+  source: "restaurant" | "instamart";
+  /** Prefer dishes whose name contains this */
+  keyword?: string;
+  /** Picks the organiser locked in: diet group → "restaurantId::itemId" (or product id for Instamart) */
+  picks?: Partial<Record<DietGroup, string>>;
+  /** Quantities the organiser set by hand */
+  qty?: Partial<Record<DietGroup, number>>;
+  drinkKinds?: DrinkKind[];
+}
+
+export interface MenuSpec {
+  courses: CourseSpec[];
+  priority: Priority;
+  jainMode: "every" | "main";
+  nonvegPref: MenuPrefs["nonvegPref"];
+  avoid: string[];
+  /** Allergy and other notes; Gemini removes clashing dishes */
+  note: string;
+}
+
+export interface CourseView {
+  id: string;
+  course: Course;
+  cuisine: Cuisine | "any";
+  source: "restaurant" | "instamart";
+  /** Restaurant names serving this course */
+  from: string[];
+  lines: (PlanLine & { restaurantName: string })[];
+  /** Instamart drink lines */
+  drinks: SuppliesLine[];
+  /** Item cost of the course (before fees) */
+  cost: number;
+  notes: string[];
+  /** True when the organiser locked a choice here */
+  locked: boolean;
+}
+
+/** One alternative for a course, with what it does to the total */
+export interface CourseOption {
+  id: string;
+  label: string;
+  restaurantName: string;
+  detail: string;
+  perHead: number;
+  delta: number;
+  rating?: number;
+  current: boolean;
+  picks: Partial<Record<DietGroup, string>>;
+}
+
+/** A change to the menu. The buttons and the chat both make these. */
+export type MenuOp =
+  | { op: "pick"; courseId: string; picks: Partial<Record<DietGroup, string>> }
+  | { op: "add_course"; course: Course; cuisine?: Cuisine | "any"; keyword?: string; source?: "restaurant" | "instamart" }
+  | { op: "remove_course"; courseId: string }
+  | { op: "set_cuisine"; courseId: string; cuisine: Cuisine | "any" }
+  | { op: "set_keyword"; courseId: string; keyword: string }
+  | { op: "set_qty"; courseId: string; group: DietGroup; qty: number }
+  | { op: "set_source"; courseId: string; source: "restaurant" | "instamart" }
+  | { op: "set_priority"; priority: Priority }
+  | { op: "set_jain_mode"; mode: "every" | "main" }
+  | { op: "set_nonveg"; pref: MenuPrefs["nonvegPref"] }
+  | { op: "avoid"; keyword: string }
+  | { op: "unlock"; courseId: string }
+  | { op: "cheaper"; amount?: number; courseId?: string }
+  | { op: "set_budget"; perHead: number };
+
+export interface Suggestion {
+  label: string;
+  saves: number;
+  ops: MenuOp[];
+  /** The individual changes, for "Make it fit" */
+  details?: string[];
+}
+
+export interface MenuResult {
+  plan: Plan;
+  over: number;
+  suggestions: Suggestion[];
+  spec: MenuSpec;
+}

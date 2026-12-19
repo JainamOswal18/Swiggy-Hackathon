@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { DishTile, inr, Screen, TopBar } from "@/components/ui";
 import { DEFAULT_EVENT, loadEvent, loadPlan } from "@/lib/event-store";
 import type { EventInput, Plan } from "@/lib/types";
+import { instamartLabel } from "@/lib/planner";
 
 export default function Checkout() {
   const router = useRouter();
@@ -48,7 +49,7 @@ export default function Checkout() {
   const cards = [
     ...plan.orders.map((o) => ({ key: o.restaurantId, name: o.restaurantName, emoji: o.emoji, hue: o.hue, imageUrl: o.imageUrl, total: o.total, n: o.lines.reduce((s, l) => s + l.qty, 0) })),
     ...(plan.supplies
-      ? [{ key: "im", name: "Instamart supplies", emoji: "🧺", hue: "#fde7ee", imageUrl: undefined, total: plan.supplies.total, n: plan.supplies.lines.reduce((s, l) => s + l.qty, 0) }]
+      ? [{ key: "im", name: instamartLabel(plan), emoji: "🧺", hue: "#fde7ee", imageUrl: undefined, total: plan.supplies.total, n: plan.supplies.lines.reduce((s, l) => s + l.qty, 0) }]
       : []),
   ];
 
@@ -105,7 +106,7 @@ export default function Checkout() {
         <section className="mx-3 mt-3 rounded-3xl bg-white p-4 text-[13px]">
           <div className="mb-2 text-xs font-extrabold uppercase tracking-wider text-ink-3">Bill details</div>
           <Row label="Food items" value={inr(items)} />
-          {plan.supplies && <Row label="Instamart supplies" value={inr(plan.supplies.itemTotal)} />}
+          {plan.supplies && <Row label={instamartLabel(plan)} value={inr(plan.supplies.itemTotal)} />}
           <Row label={`Delivery fees (${plan.orders.length} restaurants)`} value={inr(delivery)} />
           <Row label="Platform fees" value={inr(platform)} />
           {plan.supplies && <Row label="Instamart handling" value={inr(plan.supplies.handlingFee)} />}

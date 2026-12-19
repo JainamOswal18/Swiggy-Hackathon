@@ -22,7 +22,12 @@ export async function loadSwiggyData(): Promise<{
   try {
     const live = await loadLive();
     // Live supplies can miss a product; fill gaps from the sample list.
-    const supplies = live.supplies.length >= 3 ? live.supplies : sample.supplies;
+    const liveSupply = live.supplies.filter((p) => p.category !== "drink");
+    const liveDrinks = live.supplies.filter((p) => p.category === "drink");
+    const supplies = [
+      ...(liveSupply.length >= 3 ? liveSupply : sample.supplies.filter((p) => p.category !== "drink")),
+      ...(liveDrinks.length ? liveDrinks : sample.supplies.filter((p) => p.category === "drink")),
+    ];
     return { restaurants: live.restaurants, supplies, source: live.replay ? "replay" : "live" };
   } catch (err) {
     return { ...sample, source: "sample", error: String(err) };

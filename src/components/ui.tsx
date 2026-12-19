@@ -214,3 +214,4 @@ export function DishTile({ emoji, hue, imageUrl, className = "" }: { emoji: stri
     </div>
   );
 }
+
