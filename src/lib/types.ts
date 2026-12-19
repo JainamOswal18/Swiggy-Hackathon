@@ -236,6 +236,7 @@ export interface CourseView {
 export interface CourseOption {
   id: string;
   label: string;
+  cuisine?: Cuisine;
   restaurantName: string;
   detail: string;
   perHead: number;

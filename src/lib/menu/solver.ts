@@ -5,6 +5,7 @@ import {
   type CourseOption,
   type CourseSpec,
   type CourseView,
+  type Cuisine,
   type DietGroup,
   type DrinkKind,
   type EventInput,
@@ -745,7 +746,7 @@ function totalWith(ctx: Ctx, spec: MenuSpec): number | null {
   return sol ? sol.total : null;
 }
 
-function optionsFor(ctx: Ctx, sol: Solution, courseId: string, limit = 12): CourseOption[] {
+function optionsFor(ctx: Ctx, sol: Solution, courseId: string, limit = 12, cuisine?: Cuisine): CourseOption[] {
   const locked = lockAll(ctx.spec, sol);
   const cs = locked.courses.find((c) => c.id === courseId);
   if (!cs) return [];
@@ -776,7 +777,13 @@ function optionsFor(ctx: Ctx, sol: Solution, courseId: string, limit = 12): Cour
     const currentLine = current?.lines.find((l) => l.group === lead);
     for (const r of ctx.data.restaurants) {
       const free = { ...cs, cuisine: "any" as const, allowed: undefined, keyword: undefined, picks: undefined };
-      const items = rank(ctx, r, pool(ctx, r, free).filter((i) => (lead === "jain" ? jainOk(i) : lead === "veg" ? i.isVeg : !i.isVeg)), free).slice(0, 3);
+      // Browsing one cuisine shows more of each restaurant's dishes.
+      const items = rank(
+        ctx,
+        r,
+        pool(ctx, r, free).filter((i) => (!cuisine || i.cuisine === cuisine) && (lead === "jain" ? jainOk(i) : lead === "veg" ? i.isVeg : !i.isVeg)),
+        free,
+      ).slice(0, cuisine ? 8 : 3);
       for (const i of items) {
         const isCurrent = Boolean(currentLine && currentLine.itemId === i.id && currentLine.rid === r.id);
         if (isCurrent) {
@@ -785,6 +792,7 @@ function optionsFor(ctx: Ctx, sol: Solution, courseId: string, limit = 12): Cour
             label: i.name,
             restaurantName: r.name,
             detail: [CUISINE_LABEL[i.cuisine], jainOk(i) ? "Jain-friendly" : ""].filter(Boolean).join(" · "),
+            cuisine: i.cuisine,
             perHead: Math.round(perServing(i) * SHARE[cs.course]),
             delta: 0,
             rating: itemRating(r, i),
@@ -807,6 +815,7 @@ function optionsFor(ctx: Ctx, sol: Solution, courseId: string, limit = 12): Cour
           label: i.name,
           restaurantName: r.name,
           detail: [CUISINE_LABEL[i.cuisine], nv ? `non-veg: ${nv.name}` : "", jainOk(i) ? "Jain-friendly" : ""].filter(Boolean).join(" · "),
+          cuisine: i.cuisine,
           perHead: Math.round(perServing(i) * SHARE[cs.course]),
           delta: t - base,
           rating: itemRating(r, i),
@@ -830,10 +839,10 @@ export function lockCourse(event: EventInput, spec: MenuSpec, data: MenuData, co
   return { ...spec, courses: spec.courses.map((c) => (c.id === courseId ? { ...c, picks: locked.picks } : c)) };
 }
 
-export function courseOptions(event: EventInput, spec: MenuSpec, data: MenuData, courseId: string): CourseOption[] {
+export function courseOptions(event: EventInput, spec: MenuSpec, data: MenuData, courseId: string, cuisine?: Cuisine): CourseOption[] {
   const ctx = makeCtx(event, spec, data);
   const { sol } = solveCtx(ctx);
-  return sol ? optionsFor(ctx, sol, courseId, 14) : [];
+  return sol ? optionsFor(ctx, sol, courseId, cuisine ? 40 : 24, cuisine) : [];
 }
 
 type Move = Suggestion & { keeps: boolean };

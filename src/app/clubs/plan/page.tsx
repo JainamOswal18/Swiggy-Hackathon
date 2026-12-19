@@ -530,44 +530,81 @@ function SwapSheet({
   onClose: () => void;
   onPick: (ops: MenuOp[]) => void;
 }) {
+  // Cuisine chips only filter the list; nothing changes until a dish is tapped.
+  const [filter, setFilter] = useState<Cuisine | "all">("all");
   const [options, setOptions] = useState<CourseOption[] | null>(null);
   useEffect(() => {
-    fetch("/api/menu/options", { method: "POST", body: JSON.stringify({ event: ev, spec: res.spec, courseId: course.id }) })
+    let live = true;
+    setOptions(null);
+    fetch("/api/menu/options", {
+      method: "POST",
+      body: JSON.stringify({ event: ev, spec: res.spec, courseId: course.id, cuisine: filter === "all" ? undefined : filter }),
+    })
       .then((r) => r.json())
-      .then((d) => setOptions(d.options ?? []))
-      .catch(() => setOptions([]));
-  }, [ev, res.spec, course.id]);
-  const cuisines = course.source === "restaurant" && course.course !== "drink" ? CUISINES : [];
+      .then((d) => {
+        if (!live) return;
+        setOptions(d.options ?? []);
+      })
+      .catch(() => live && setOptions([]));
+    return () => {
+      live = false;
+    };
+  }, [ev, res.spec, course.id, filter]);
+
+  const browsable = course.source === "restaurant" && course.course !== "drink";
+  const others = options?.filter((o) => !o.current) ?? [];
+  const name = COURSE_LABEL[course.course].toLowerCase();
   return (
-    <Sheet title={`Swap the ${COURSE_LABEL[course.course].toLowerCase()}`} onClose={onClose} tall>
-      {cuisines.length > 0 && (
-        <>
-          <div className="mb-1.5 text-[12px] font-bold text-ink-3">Cuisine</div>
-          <div className="no-scrollbar -mx-4 mb-3 flex gap-2 overflow-x-auto px-4">
-            {(["any", ...cuisines] as (Cuisine | "any")[]).map((cu) => (
-              <button
-                key={cu}
-                onClick={() => onPick([{ op: "set_cuisine", courseId: course.id, cuisine: cu }])}
-                className={`shrink-0 rounded-full px-3 py-1.5 text-[12px] font-bold ring-1 ${
-                  course.cuisine === cu ? "bg-ink text-white ring-ink" : "bg-white text-ink-2 ring-line"
-                }`}
-              >
-                {CUISINE_LABEL[cu]}
-              </button>
-            ))}
-          </div>
-        </>
+    <Sheet title={`Swap the ${name}`} onClose={onClose} tall>
+      {(course.lines.length > 0 || course.drinks.length > 0) && (
+        <div className="mb-3 rounded-2xl bg-veg/5 p-3 ring-1 ring-veg/40">
+          <div className="text-[11px] font-bold uppercase tracking-wide text-veg">Now on the menu</div>
+          {course.lines.map((l) => (
+            <div key={l.itemId + l.group} className="mt-0.5 text-[13px]">
+              <span className="font-bold">{l.name}</span>
+              <span className="text-[11px] text-ink-3">
+                {" "}
+                · {l.restaurantName} · {l.groupLabel ?? { jain: "Jain", veg: "Veg", nonveg: "Non-veg" }[l.group]}
+              </span>
+            </div>
+          ))}
+          {course.drinks.map((d) => (
+            <div key={d.productId} className="mt-0.5 text-[13px] font-bold">
+              {d.name}
+            </div>
+          ))}
+        </div>
       )}
-      <div className="mb-1.5 text-[12px] font-bold text-ink-3">Dishes nearby · price change for the whole event</div>
+      {browsable && (
+        <div className="no-scrollbar -mx-4 mb-3 flex gap-2 overflow-x-auto px-4">
+          {(["all", ...CUISINES] as (Cuisine | "all")[]).map((cu) => (
+            <button
+              key={cu}
+              onClick={() => setFilter(cu)}
+              className={`shrink-0 rounded-full px-3 py-1.5 text-[12px] font-bold ring-1 ${
+                filter === cu ? "bg-ink text-white ring-ink" : "bg-white text-ink-2 ring-line"
+              }`}
+            >
+              {cu === "all" ? "All cuisines" : CUISINE_LABEL[cu]}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="mb-1.5 text-[12px] font-bold text-ink-3">
+        {filter === "all" ? "Dishes nearby" : `${CUISINE_LABEL[filter]} ${name} nearby`} · tap one to use it · price change for the whole event
+      </div>
       {!options && <div className="animate-pulse py-6 text-center text-[13px] text-ink-3">Finding options…</div>}
-      {options?.length === 0 && <div className="py-6 text-center text-[13px] text-ink-3">No other options for this course.</div>}
+      {options && others.length === 0 && (
+        <div className="py-6 text-center text-[13px] text-ink-3">
+          {filter === "all" ? "No other options for this course." : `No ${CUISINE_LABEL[filter]} ${name} near the venue.`}
+        </div>
+      )}
       <div className="space-y-2">
-        {options?.map((o) => (
+        {others.map((o) => (
           <button
             key={o.id}
-            disabled={o.current}
             onClick={() => onPick([{ op: "pick", courseId: course.id, picks: o.picks }])}
-            className={`flex w-full items-center gap-3 rounded-2xl p-3 text-left ring-1 ${o.current ? "bg-veg/5 ring-veg/40" : "bg-white ring-line"}`}
+            className="flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left ring-1 ring-line active:bg-brand-soft"
           >
             <div className="min-w-0 flex-1">
               <div className="text-[13px] font-bold leading-snug">{o.label}</div>
@@ -578,19 +615,23 @@ function SwapSheet({
               {o.detail && <div className="mt-0.5 text-[11px] text-ink-3">{o.detail}</div>}
             </div>
             <div className="shrink-0 text-right">
-              {o.current ? (
-                <span className="text-[12px] font-extrabold text-veg">Current</span>
-              ) : (
-                <span className={`text-[13px] font-extrabold ${o.delta > 0 ? "text-warn" : "text-veg"}`}>
-                  {o.delta > 0 ? "+" : o.delta < 0 ? "−" : "±"}
-                  {inr(Math.abs(o.delta))}
-                </span>
-              )}
+              <span className={`text-[13px] font-extrabold ${o.delta > 0 ? "text-warn" : "text-veg"}`}>
+                {o.delta > 0 ? "+" : o.delta < 0 ? "−" : "±"}
+                {inr(Math.abs(o.delta))}
+              </span>
               <div className="text-[10px] text-ink-3">{inr(o.perHead)}/head</div>
             </div>
           </button>
         ))}
       </div>
+      {browsable && filter !== "all" && others.length > 0 && (
+        <button
+          onClick={() => onPick([{ op: "set_cuisine", courseId: course.id, cuisine: filter }])}
+          className="mt-3 w-full py-2 text-center text-[12px] font-bold text-brand"
+        >
+          Or let Swiggy choose the best {CUISINE_LABEL[filter]} {name} for each group
+        </button>
+      )}
     </Sheet>
   );
 }
