@@ -265,7 +265,8 @@ export function answeredBy(patch: Partial<MenuPrefs>): string[] {
 /** Merge a typed answer's changes into the prefs. */
 export function mergePrefs(p: MenuPrefs, patch: Partial<MenuPrefs>): MenuPrefs {
   const out = structuredClone(p);
-  if (patch.courses?.length) out.courses = [...new Set(patch.courses)];
+  // Typed courses add to the ones already chosen (in menu order).
+  if (patch.courses?.length) out.courses = COURSES.filter((c) => out.courses.includes(c) || patch.courses!.includes(c));
   if (patch.cuisines) out.cuisines = [...new Set(patch.cuisines)];
   if (patch.courseCuisine) out.courseCuisine = { ...out.courseCuisine, ...patch.courseCuisine };
   if (patch.drinksFrom) out.drinksFrom = patch.drinksFrom;

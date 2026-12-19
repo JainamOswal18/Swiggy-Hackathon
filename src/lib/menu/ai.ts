@@ -111,6 +111,9 @@ Rules:
   // And catch plain statements the model sometimes leaves out.
   if (!ai.drinksFrom && /\binstamart\b/.test(t) && /drink|juice|soda|cola|beverage/.test(t)) ai.drinksFrom = "instamart";
   if (!ai.jainMode && /jain/.test(t) && /only (the )?main|just (the )?main/.test(t)) ai.jainMode = "main";
+  // Naming a drink means a drinks course.
+  if ((ai.drinkKinds?.length || ai.drinksFrom) && !ai.courses?.includes("drink") && q.id !== "drink_kinds" && q.id !== "drinks_from")
+    ai.courses = [...(ai.courses ?? []), "drink"];
   for (const [course, cuisine] of phrasePairs(t)) {
     ai.courses = [...new Set([...(ai.courses ?? []), course])];
     if (!ai.courseCuisine?.some((x) => x.course === course)) ai.courseCuisine = [...(ai.courseCuisine ?? []), { course, cuisine }];

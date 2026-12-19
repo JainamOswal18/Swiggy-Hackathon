@@ -33,6 +33,6 @@ export async function POST(req: Request) {
         after.over > 0 ? `${inr(after.over)} over budget` : `${inr(after.plan.budget - after.plan.total)} left`
       }.`
     : "";
-  const tip = after.over > 0 && after.suggestions[0] ? ` To fit, try “${after.suggestions[0].label}” (−${inr(after.suggestions[0].saves)}).` : "";
+  const tip = ai.ops.length && after.over > 0 && after.suggestions[0] ? ` To fit, try “${after.suggestions[0].label}” (−${inr(after.suggestions[0].saves)}).` : "";
   return NextResponse.json({ reply: ai.reply, money: money + tip, changes, result: after, event: ev2, source: ai.source, applied: ai.ops.length });
 }
