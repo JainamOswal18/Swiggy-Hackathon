@@ -1,0 +1,304 @@
+import "server-only";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import type { MenuItem, Product, Restaurant } from "../types";
+import { callTool } from "./mcp";
+import { isSideName, SIDE_RE } from "./side-words";
+
+/**
+ * Live Swiggy data through the Food and Instamart MCP servers.
+ * Read-only: search, menus and product search. Nothing here places orders.
+ */
+
+/**
+ * Menus and Instamart need a saved Swiggy address id (coordinates are
+ * refused). Uses SWIGGY_ADDRESS_ID if set, else the signed-in account's
+ * Pune address, preferring one not tagged Home.
+ */
+let addressId: string | null = process.env.SWIGGY_ADDRESS_ID ?? null;
+async function loc(): Promise<{ addressId: string }> {
+  if (addressId) return { addressId };
+  const res = await callTool("food", "get_addresses", { pageSize: 10 });
+  const all = findArray(res, ["addresses", "items", "results"]);
+  const pune = all.filter((a) => /pune/i.test(str(a.addressLine)));
+  const pick = pune.find((a) => !/home/i.test(str(a.addressTag))) ?? pune[0] ?? all[0];
+  if (!pick) throw new Error("No saved Swiggy address. Add a Pune address in the Swiggy app.");
+  addressId = str(pick.id);
+  return { addressId };
+}
+
+const FOOD_QUERIES = ["jain", "thali", "biryani", "rolls", "pav bhaji", "pulao"];
+/** Shops that sell only these aren't a meal for an event */
+const NON_MEAL = /^(sweets|desserts|beverages|bakery|ice cream|tea|coffee|snacks|juices|cafe|mithai)$/i;
+const MAX_RESTAURANTS = 8;
+const DEFAULT_DELIVERY_FEE = 40; // real fee comes from the cart
+const DEFAULT_MAX_MEALS = 50; // assumption until restaurants confirm bulk capacity
+
+const SUPPLY_QUERIES: { query: string; match: RegExp; name: string; emoji: string; perPerson: number; kind: "count" | "litre" }[] = [
+  { query: "paper plates", match: /plate/i, name: "Paper plates", emoji: "🍽️", perPerson: 1, kind: "count" },
+  { query: "paper cups", match: /\bcups?\b/i, name: "Paper cups", emoji: "🥤", perPerson: 1, kind: "count" },
+  { query: "disposable spoons", match: /spoon/i, name: "Disposable spoons", emoji: "🥄", perPerson: 1, kind: "count" },
+  { query: "tissue napkins", match: /napkin|tissue/i, name: "Tissue napkins", emoji: "🧻", perPerson: 1, kind: "count" },
+  { query: "packaged drinking water 5 litre", match: /water/i, name: "Drinking water", emoji: "💧", perPerson: 0.25, kind: "litre" },
+];
+
+const CACHE_TTL = 30 * 60 * 1000;
+const SNAPSHOT = path.join(process.cwd(), ".swiggy", "snapshot.json");
+let memo: { at: number; restaurants: Restaurant[]; supplies: Product[] } | null = null;
+
+/* ---------- loose readers (the docs give field names, not full shapes) ---------- */
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" ? Number(v.replace(/[^\d.]/g, "")) : NaN);
+
+/** Find the first array of objects under any of these keys, searching depth-first. */
+function findArray(o: unknown, keys: string[]): Obj[] {
+  if (Array.isArray(o)) {
+    for (const x of o) {
+      const r = findArray(x, keys);
+      if (r.length) return r;
+    }
+    return [];
+  }
+  if (!isObj(o)) return [];
+  for (const k of keys) if (Array.isArray(o[k]) && (o[k] as unknown[]).some(isObj)) return (o[k] as unknown[]).filter(isObj);
+  for (const v of Object.values(o)) {
+    const r = findArray(v, keys);
+    if (r.length) return r;
+  }
+  return [];
+}
+
+function rupees(v: unknown) {
+  const n = num(v);
+  if (!Number.isFinite(n)) return NaN;
+  return n > 5000 ? n / 100 : n; // some Swiggy payloads use paise
+}
+
+const SKIP_RE = /cutlery|packaging|carry bag/i;
+
+function serves(name: string, desc: string) {
+  const t = `${name} ${desc}`;
+  const m = t.match(/serves?\s*(\d+)/i) ?? t.match(/(\d+)\s*(people|persons|pax)/i);
+  if (m) return Math.max(1, Math.min(10, Number(m[1])));
+  if (/party pack|family pack|bucket|combo for 4/i.test(t)) return 4;
+  if (/combo for 2|for two|duo/i.test(t)) return 2;
+  return 1;
+}
+
+const CUISINE_ART: [RegExp, string, string][] = [
+  [/biryani/i, "🍛", "#f2c38b"],
+  [/roll|wrap/i, "🌯", "#f6b98a"],
+  [/sandwich|cafe|burger/i, "🥪", "#e8c7a5"],
+  [/chinese|asian/i, "🍜", "#f0a983"],
+  [/pizza/i, "🍕", "#f3b38f"],
+  [/thali|gujarati|jain|rajasthani/i, "🍲", "#f4d9a8"],
+  [/street|snack|maharashtrian|chaat/i, "🥙", "#f3d18f"],
+];
+function art(cuisine: string): [string, string] {
+  const hit = CUISINE_ART.find(([re]) => re.test(cuisine));
+  return hit ? [hit[1], hit[2]] : ["🍱", "#f1cfa0"];
+}
+
+/* ---------- Food ---------- */
+
+async function searchRestaurants(): Promise<Obj[]> {
+  const seen = new Map<string, Obj>();
+  for (const query of FOOD_QUERIES) {
+    try {
+      const res = await callTool("food", "search_restaurants", { query, ...(await loc()) });
+      for (const r of findArray(res, ["restaurants", "results", "items"])) {
+        const id = str(r.id);
+        if (!id || seen.has(id)) continue;
+        const status = str(r.availabilityStatus).toUpperCase();
+        if (status && status !== "OPEN") continue;
+        const cuisines = Array.isArray(r.cuisines) ? (r.cuisines as unknown[]).map(str) : [];
+        if (cuisines.length && cuisines.every((c) => NON_MEAL.test(c.trim()))) continue;
+        seen.set(id, r);
+      }
+    } catch (err) {
+      console.warn(`search_restaurants "${query}" failed:`, err);
+    }
+  }
+  return [...seen.values()]
+    .filter((r) => num(r.avgRating) >= 3.8 || !Number.isFinite(num(r.avgRating)))
+    .sort((a, b) => (num(b.avgRating) || 0) - (num(a.avgRating) || 0) || (num(a.distanceKm) || 0) - (num(b.distanceKm) || 0))
+    .slice(0, MAX_RESTAURANTS);
+}
+
+function menuItems(menu: unknown): MenuItem[] {
+  const out: MenuItem[] = [];
+  const categories = findArray(menu, ["categories", "menu", "sections"]);
+  const groups = categories.length ? categories : [{ items: findArray(menu, ["items", "dishes"]) }];
+  for (const c of groups) {
+    const cat = str(c.name ?? c.title ?? c.category);
+    const items = findArray(c, ["items", "dishes", "itemCards"]);
+    for (const i of items) {
+      const name = str(i.name);
+      const price = rupees(i.price ?? i.finalPrice ?? i.defaultPrice);
+      if (!name || !Number.isFinite(price) || price <= 0) continue;
+      if (i.inStock === false || i.inStock === 0 || SKIP_RE.test(name)) continue;
+      const desc = str(i.description);
+      const isVeg = i.isVeg === true || i.isVeg === 1 || i.veg === true;
+      const jainNamed = /\bjain\b/i.test(name) || /\bjain\b/i.test(cat);
+      const nong = /no onion,? (and )?no garlic|without onion,? (and |or )?garlic|no onion no garlic/i.test(`${name} ${desc}`);
+      out.push({
+        id: str(i.id ?? i.menu_item_id),
+        name,
+        price: Math.round(price),
+        isVeg,
+        jain: isVeg && jainNamed ? "tagged" : "no",
+        nong,
+        description: desc,
+        serves: serves(name, desc),
+        rating: Number.isFinite(num(i.rating)) ? num(i.rating) : undefined,
+        kind: isSideName(name) || (SIDE_RE.test(cat) && !/jain|recommended|best/i.test(cat)) ? "side" : "main",
+        imageUrl: str(i.imageUrl) || undefined,
+      });
+    }
+  }
+  return out.filter((i) => i.id);
+}
+
+async function loadRestaurant(r: Obj): Promise<Restaurant | null> {
+  const id = str(r.id);
+  const items: MenuItem[] = [];
+  for (const page of [1, 2, 3]) {
+    try {
+      const menu = await callTool<Obj>("food", "get_restaurant_menu", { restaurantId: id, ...(await loc()), page, pageSize: 8 });
+      items.push(...menuItems(menu));
+      if (menu.hasMore !== true) break;
+    } catch (err) {
+      console.warn(`get_restaurant_menu ${id} p${page} failed:`, err);
+      break;
+    }
+  }
+  if (!items.some((i) => i.kind === "main")) return null;
+  const cuisines = Array.isArray(r.cuisines) ? (r.cuisines as unknown[]).map(str).join(", ") : str(r.cuisines);
+  const [emoji, hue] = art(`${cuisines} ${str(r.name)}`);
+  const eta = num(r.deliveryTimeMinutes);
+  return {
+    id,
+    name: str(r.name).replace(/\s*\(Ad\)\s*$/i, ""),
+    cuisine: cuisines,
+    rating: num(r.avgRating) || 4,
+    ratingCount: str(r.totalRatings ?? r.totalRatingsString),
+    area: str(r.areaName),
+    distanceKm: num(r.distanceKm) || 0,
+    etaMins: Number.isFinite(eta) ? eta : 35,
+    deliveryFee: DEFAULT_DELIVERY_FEE,
+    costForTwo: Math.round(rupees(r.costForTwo)) || 0,
+    maxMealsPerOrder: DEFAULT_MAX_MEALS,
+    pureVeg: r.veg === true,
+    offer: str(r.offer) || undefined,
+    hue,
+    emoji,
+    imageUrl: str(r.imageUrl) || undefined,
+    menu: dedupe(items),
+  };
+}
+
+function dedupe(items: MenuItem[]) {
+  const m = new Map<string, MenuItem>();
+  for (const i of items) if (!m.has(i.id)) m.set(i.id, i);
+  return [...m.values()];
+}
+
+/* ---------- Instamart ---------- */
+
+function unitsIn(desc: string, kind: "count" | "litre") {
+  const t = desc.toLowerCase();
+  if (kind === "litre") {
+    const l = t.match(/(\d+(?:\.\d+)?)\s*(l|ltr|litre|liter)\b/);
+    const ml = t.match(/(\d+)\s*ml/);
+    const packs = Number(t.match(/(?:pack of|x)\s*(\d+)/)?.[1] ?? 1);
+    return (l ? Number(l[1]) : ml ? Number(ml[1]) / 1000 : 0) * packs;
+  }
+  const m = t.match(/(\d+)\s*(pcs|pieces|piece|pc|n|units|sheets|plates|cups|spoons|napkins)\b/) ?? t.match(/pack of\s*(\d+)/);
+  const times = Number(t.match(/\bx\s*(\d+)\b/)?.[1] ?? 1);
+  return m ? Number(m[1]) * times : 0;
+}
+
+async function searchSupplies(): Promise<Product[]> {
+  const out: Product[] = [];
+  for (const s of SUPPLY_QUERIES) {
+    try {
+      const res = await callTool("im", "search_products", { query: s.query, ...(await loc()) });
+      let best: { p: Product; perUnit: number } | null = null;
+      for (const prod of findArray(res, ["products", "items", "results"])) {
+        if (!s.match.test(str(prod.displayName)) || /foil|wrap/i.test(str(prod.displayName))) continue;
+        if (prod.inStock === false || prod.isAvail === false) continue;
+        const variations = findArray(prod, ["variations", "variants"]);
+        for (const v of variations.length ? variations : [prod]) {
+          const desc = str(v.quantityDescription ?? prod.quantityDescription);
+          const units = unitsIn(`${desc} ${str(prod.displayName)}`, s.kind);
+          const priceObj = isObj(v.price) ? v.price : {};
+          const price = rupees(priceObj.offerPrice ?? priceObj.mrp ?? v.price);
+          if (!units || !Number.isFinite(price) || price <= 0) continue;
+          const people = units / s.perPerson;
+          const perUnit = price / people;
+          if (!best || perUnit < best.perUnit) {
+            best = {
+              perUnit,
+              p: {
+                id: str(v.spinId ?? v.skuId ?? prod.productId),
+                name: str(prod.displayName) || s.name,
+                packLabel: desc || `${units}`,
+                price: Math.round(price),
+                unitsPerPack: Math.max(1, Math.floor(people)),
+                perPerson: 1,
+                emoji: s.emoji,
+                imageUrl: str(v.imageUrl ?? prod.imageUrl) || undefined,
+              },
+            };
+          }
+        }
+      }
+      if (best) out.push(best.p);
+    } catch (err) {
+      console.warn(`search_products "${s.query}" failed:`, err);
+    }
+  }
+  return out;
+}
+
+/* ---------- cache + snapshot ---------- */
+
+async function readSnapshot() {
+  try {
+    return JSON.parse(await readFile(SNAPSHOT, "utf8")) as { at: number; restaurants: Restaurant[]; supplies: Product[] };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Restaurants (with menus) and supplies near the venue. Cached for 30
+ * minutes, and saved as a snapshot the demo can replay if Swiggy is down.
+ */
+export async function loadLive(): Promise<{ restaurants: Restaurant[]; supplies: Product[]; replay: boolean }> {
+  if (memo && Date.now() - memo.at < CACHE_TTL) return { ...structuredClone(memo), replay: false };
+  try {
+    const found = await searchRestaurants();
+    const restaurants: Restaurant[] = [];
+    for (const r of found) {
+      const full = await loadRestaurant(r);
+      if (full) restaurants.push(full);
+    }
+    const supplies = await searchSupplies();
+    if (restaurants.length === 0) throw new Error("No open restaurants with menus found");
+    memo = { at: Date.now(), restaurants, supplies };
+    await mkdir(path.dirname(SNAPSHOT), { recursive: true });
+    await writeFile(SNAPSHOT, JSON.stringify(memo, null, 2));
+    return { ...structuredClone(memo), replay: false };
+  } catch (err) {
+    const snap = await readSnapshot();
+    if (snap) {
+      console.warn("Live Swiggy load failed, replaying snapshot:", err);
+      return { restaurants: snap.restaurants, supplies: snap.supplies, replay: true };
+    }
+    throw err;
+  }
+}

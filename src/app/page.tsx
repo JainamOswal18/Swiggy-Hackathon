@@ -1,103 +1,74 @@
-import Image from "next/image";
+import Link from "next/link";
+import { AddressBar, BottomNav, CategoryRow, DishTile, Screen, SearchBar, StarBadge, VerticalTabs } from "@/components/ui";
+import { RESTAURANTS } from "@/lib/swiggy/mock-data";
 
-export default function Home() {
+export default function FoodHome() {
+  const top = [...RESTAURANTS].sort((a, b) => b.rating - a.rating).slice(0, 4);
+  const jain = RESTAURANTS.filter((r) => r.menu.some((i) => i.jain === "tagged"));
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+    <>
+      <Screen>
+        <section className="rounded-b-[28px] bg-gradient-to-b from-forest to-forest-2 pb-4">
+          <AddressBar />
+          <VerticalTabs active="food" />
+          <div className="-mt-px bg-forest-2 pt-4">
+            <SearchBar placeholder="Try 'Something light to eat'" />
+            <CategoryRow active="all" />
+          </div>
+          <Link
+            href="/party"
+            className="mx-4 mt-3 flex items-center justify-between rounded-2xl bg-white/10 px-4 py-3 text-white ring-1 ring-white/20"
+          >
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-white/70">New in Party</div>
+              <div className="text-base font-extrabold">Swiggy for Clubs 🎓</div>
+              <div className="text-xs text-white/80">Food for your club event, within budget</div>
+            </div>
+            <span className="text-2xl">›</span>
+          </Link>
+        </section>
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+        <h2 className="px-4 pt-5 text-lg font-extrabold">Top rated near you</h2>
+        <Rail items={top} />
+
+        <h2 className="px-4 pt-5 text-lg font-extrabold">Explore Jain Food</h2>
+        <Rail items={jain} />
+
+        <h2 className="px-4 pt-5 text-lg font-extrabold">What&apos;s on your mind?</h2>
+        <div className="no-scrollbar flex gap-4 overflow-x-auto px-4 py-3">
+          {[
+            ["🍛", "Biryani"],
+            ["🍕", "Pizza"],
+            ["🍟", "Fries"],
+            ["🌯", "Rolls"],
+            ["🥪", "Sandwich"],
+            ["🍰", "Cake"],
+          ].map(([e, l]) => (
+            <div key={l} className="flex shrink-0 flex-col items-center gap-1">
+              <span className="grid h-16 w-16 place-items-center rounded-full bg-amber-50 text-3xl">{e}</span>
+              <span className="text-xs text-ink-2">{l}</span>
+            </div>
+          ))}
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+      </Screen>
+      <BottomNav active="food" />
+    </>
+  );
+}
+
+function Rail({ items }: { items: typeof RESTAURANTS }) {
+  return (
+    <div className="no-scrollbar flex gap-3 overflow-x-auto px-4 py-3">
+      {items.map((r) => (
+        <div key={r.id} className="w-36 shrink-0">
+          <DishTile emoji={r.emoji} hue={r.hue} className="h-36 w-36 rounded-2xl" />
+          <div className="mt-2 truncate text-[15px] font-bold">{r.name}</div>
+          <div className="flex items-center gap-1 text-[13px]">
+            <StarBadge rating={r.rating} /> <span className="text-ink-3">• {r.etaMins - 5}-{r.etaMins} mins</span>
+          </div>
+          <div className="truncate text-xs text-ink-3">{r.cuisine}</div>
+        </div>
+      ))}
     </div>
   );
 }
