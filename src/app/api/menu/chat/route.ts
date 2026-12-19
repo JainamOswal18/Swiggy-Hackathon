@@ -23,7 +23,18 @@ export async function POST(req: Request) {
   const ai = await chatEdit(event, before, options, loaded.data.restaurants, message.trim().slice(0, 500), history ?? []);
 
   // New avoid words change the menu review (allergens), so reload with them.
-  const { event: ev2, spec: spec2 } = runOps(event, spec, ai.ops, loaded.data);
+  let { event: ev2, spec: spec2 } = runOps(event, spec, ai.ops, loaded.data);
+  // "Save ₹800": if the edits fall short of the amount asked for, keep cutting.
+  const asked = /\b(save|cut|reduce|lower|less|cheaper|trim)\b/i.test(message) ? Number(message.replace(/,/g, "").match(/(\d{2,6})/)?.[1]) : NaN;
+  if (Number.isFinite(asked) && asked > 0) {
+    const saved = before.plan.total - solve(ev2, spec2, loaded.data).plan.total;
+    if (saved < asked) {
+      const more = runOps(ev2, spec2, [{ op: "cheaper", amount: asked - saved }], loaded.data);
+      ev2 = more.event;
+      spec2 = more.spec;
+      ai.ops.push({ op: "cheaper", amount: asked - saved });
+    }
+  }
   const reloaded = spec2.avoid.length !== spec.avoid.length ? await loadMenuData(spec2.note, spec2.avoid) : loaded;
   const after = solve(ev2, spec2, reloaded.data);
   const changes = diff(before.plan, after.plan);

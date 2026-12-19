@@ -262,7 +262,7 @@ Operations:
 - set_budget {perHead}: only if they give a new per-head budget.
 - unlock {courseId}: let the planner choose that course again.
 
-Rules: Prefer "pick" when an alternative matches the request. Use several operations if needed. If the message is only a question, answer it from the data with no operations. If it can't be done, say why with no operations.
+Rules: Prefer "pick" when an alternative matches the request. When they ask to save or cut a rupee amount, or just to make it cheaper, use "cheaper" (with amount if given), not "pick". Use several operations if needed. If the message is only a question, answer it from the data with no operations. If it can't be done, say why with no operations.
 reply: one or two short, friendly sentences saying what you changed or answering. Do not state new totals or do arithmetic; the app shows the new total.`;
 
   const ai = await geminiJSON<{ reply: string; ops: FlatOp[] }>(
