@@ -270,3 +270,29 @@ export const SUPPLIES: Product[] = [
   { id: "p-buttermilk", name: "Masala buttermilk, 200 ml x 6", packLabel: "6 x 200 ml", price: 90, unitsPerPack: 6, perPerson: 1, emoji: "🥛", category: "drink", drinkKind: "buttermilk", qtyDesc: "200 ml x 6" },
   { id: "p-coldcoffee", name: "Cold coffee, 180 ml x 6", packLabel: "6 x 180 ml", price: 180, unitsPerPack: 6, perPerson: 1, emoji: "☕", category: "drink", drinkKind: "coffee", qtyDesc: "180 ml x 6" },
 ];
+
+/** More of the sandbox Instamart catalogue: not planned automatically, found by search. */
+export const INSTAMART_EXTRAS: Product[] = [
+  { id: "p-plates-9", name: "Paper plates, 9 inch", packLabel: "Pack of 50", price: 99, unitsPerPack: 50, perPerson: 1, emoji: "🍽️", category: "supply", qtyDesc: "50 Pieces" },
+  { id: "p-plates-areca", name: "Areca leaf plates, 10 inch", packLabel: "Pack of 25", price: 189, unitsPerPack: 25, perPerson: 1, emoji: "🍃", category: "supply", qtyDesc: "25 Pieces" },
+  { id: "p-bowls", name: "Paper bowls, 250 ml", packLabel: "Pack of 50", price: 85, unitsPerPack: 50, perPerson: 1, emoji: "🥣", category: "supply", qtyDesc: "50 Pieces" },
+  { id: "p-glasses", name: "Disposable glasses, 200 ml", packLabel: "Pack of 50", price: 59, unitsPerPack: 50, perPerson: 1, emoji: "🥛", category: "supply", qtyDesc: "50 Pieces" },
+  { id: "p-forks", name: "Wooden forks", packLabel: "Pack of 50", price: 55, unitsPerPack: 50, perPerson: 1, emoji: "🍴", category: "supply", qtyDesc: "50 Pieces" },
+  { id: "p-straws", name: "Paper straws", packLabel: "Pack of 100", price: 69, unitsPerPack: 100, perPerson: 1, emoji: "🥤", category: "supply", qtyDesc: "100 Pieces" },
+  { id: "p-water-1l", name: "Packaged drinking water, 1 L x 12", packLabel: "12 x 1 L", price: 216, unitsPerPack: 48, perPerson: 1, emoji: "💧", category: "supply", qtyDesc: "1 l x 12" },
+  { id: "p-water-500", name: "Packaged drinking water, 500 ml x 24", packLabel: "24 x 500 ml", price: 240, unitsPerPack: 24, perPerson: 1, emoji: "💧", category: "supply", qtyDesc: "500 ml x 24" },
+  { id: "p-cola-cans", name: "Cola cans, 300 ml x 6", packLabel: "6 x 300 ml", price: 210, unitsPerPack: 6, perPerson: 1, emoji: "🥫", category: "drink", drinkKind: "soft", qtyDesc: "300 ml x 6" },
+  { id: "p-lemon-soda", name: "Lemon soda, 750 ml", packLabel: "750 ml", price: 45, unitsPerPack: 3, perPerson: 1, emoji: "🍋", category: "drink", drinkKind: "soft", qtyDesc: "750 ml" },
+  { id: "p-juice-tetra", name: "Fruit juice tetra packs, 200 ml x 6", packLabel: "6 x 200 ml", price: 120, unitsPerPack: 6, perPerson: 1, emoji: "🧃", category: "drink", drinkKind: "juice", qtyDesc: "200 ml x 6" },
+  { id: "p-ice", name: "Ice cubes, 1 kg", packLabel: "1 kg", price: 60, unitsPerPack: 1, perPerson: 0, emoji: "🧊", category: "other", qtyDesc: "1 kg" },
+  { id: "p-chips", name: "Potato chips, party pack 200 g", packLabel: "200 g", price: 99, unitsPerPack: 1, perPerson: 0, emoji: "🥔", category: "other", qtyDesc: "200 g" },
+  { id: "p-namkeen", name: "Namkeen mixture, 1 kg", packLabel: "1 kg", price: 240, unitsPerPack: 1, perPerson: 0, emoji: "🥜", category: "other", qtyDesc: "1 kg" },
+  { id: "p-biscuits", name: "Cream biscuits, family pack", packLabel: "Pack of 12", price: 120, unitsPerPack: 1, perPerson: 0, emoji: "🍪", category: "other", qtyDesc: "12 Pieces" },
+  { id: "p-cake", name: "Chocolate cake, 1 kg", packLabel: "1 kg", price: 650, unitsPerPack: 1, perPerson: 0, emoji: "🎂", category: "other", qtyDesc: "1 kg" },
+  { id: "p-garbage", name: "Garbage bags, large", packLabel: "Pack of 30", price: 99, unitsPerPack: 1, perPerson: 0, emoji: "🗑️", category: "other", qtyDesc: "30 Pieces" },
+  { id: "p-foil", name: "Aluminium foil, 9 m", packLabel: "9 m roll", price: 89, unitsPerPack: 1, perPerson: 0, emoji: "🧻", category: "other", qtyDesc: "9 m" },
+  { id: "p-wipes", name: "Wet wipes", packLabel: "Pack of 80", price: 99, unitsPerPack: 1, perPerson: 0, emoji: "🧴", category: "other", qtyDesc: "80 Pieces" },
+  { id: "p-sanitizer", name: "Hand sanitizer, 500 ml", packLabel: "500 ml", price: 175, unitsPerPack: 1, perPerson: 0, emoji: "🧴", category: "other", qtyDesc: "500 ml" },
+];
+
+export const INSTAMART_CATALOG: Product[] = [...SUPPLIES, ...INSTAMART_EXTRAS];

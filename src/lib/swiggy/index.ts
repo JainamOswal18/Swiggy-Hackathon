@@ -1,8 +1,9 @@
 import "server-only";
 import type { Product, Restaurant } from "../types";
 import { getAccessToken } from "./auth";
-import { loadLive } from "./live";
-import { RESTAURANTS, SUPPLIES } from "./mock-data";
+import { loadLive, searchInstamart } from "./live";
+import { INSTAMART_CATALOG, RESTAURANTS, SUPPLIES } from "./mock-data";
+import { matchProducts } from "./match";
 
 export type DataSource = "live" | "replay" | "sample";
 
@@ -32,4 +33,21 @@ export async function loadSwiggyData(): Promise<{
   } catch (err) {
     return { ...sample, source: "sample", error: String(err) };
   }
+}
+
+/** Search Instamart: the MCP when signed in, else the sample catalogue. */
+export async function searchInstamartProducts(query: string): Promise<{ products: Product[]; source: DataSource }> {
+  const q = query.trim().slice(0, 60);
+  if (!q) return { products: [], source: "sample" };
+  if (await getAccessToken()) {
+    try {
+      return { products: (await searchInstamart(q)).slice(0, 20), source: "live" };
+    } catch (err) {
+      console.warn("Instamart search failed, using the sample catalogue:", err);
+    }
+  }
+  const words = q.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+  const drinks = /\b(drinks?|beverages?)\b/i.test(q);
+  const products = matchProducts(INSTAMART_CATALOG, words, drinks).map((p) => ({ ...p, perPerson: p.category === "other" ? 0 : p.perPerson }));
+  return { products: structuredClone(products), source: "sample" };
 }

@@ -12,8 +12,9 @@ College clubs feed 40 to 100 people at events on a fixed budget, across several 
 2. **Plan event food.** Import RSVPs from Swiggy Scenes (simulated), or enter the headcount, budget per head (₹120 by default) and diet split (veg / Jain / non-veg) by hand.
 3. **What should we serve?** The app asks one question at a time: the spread (snacks, a meal, a full spread or your own courses), cuisines, which cuisine goes with which course, drinks (Instamart or restaurants, and which kinds), Jain handling, what non-veg guests get, what matters most (taste, budget or fewer deliveries), and allergies or must-have dishes. Tap a chip or type a sentence: *"Chinese starters, a North Indian main and cold drinks from Instamart"* answers several questions at once. Follow-ups depend on what restaurants near the venue actually serve.
 4. **Build the menu.** One card per course, each from whichever restaurant suits it: the starter from a Chinese place, the main from a North Indian one, Jain dishes from a Jain kitchen, drinks from Instamart. For each course you can:
-   - **Swap** it: change the cuisine, or pick any dish nearby, with the exact price change shown;
+   - **Change item**: change the cuisine, or pick any dish nearby, with the exact price change shown;
    - change quantities, remove it, or **add a course**;
+   - edit the Instamart order: change any drink or supply for another product (searched on Instamart), set the packs, remove it, or **add from Instamart** (ice, snacks, a cake, bin bags…);
    - set the priority (*Best taste*, *Stretch budget*, *Fewest deliveries*).
    The budget bar updates on every change. When the menu is over budget, the app lists ways to fit (*Make it fit · 2 changes*, *Skip the starter*, a cheaper dish). Dishes that are Jain only by inference need a tick from the organiser before checkout.
 5. **Ask Swiggy.** A chat on the menu takes plain requests: *"make the starter South Indian"*, *"add gulab jamun for dessert"*, *"save ₹500"*, *"is the main Jain friendly?"*. It edits the menu and lists what changed, with the new total.

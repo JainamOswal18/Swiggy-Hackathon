@@ -50,6 +50,10 @@ export function runOps(event: EventInput, spec: MenuSpec, ops: MenuOp[], data: M
     } else if (op.op === "cheaper") {
       const { ops: swaps } = resolveCheaper(ev, sp, data, op.amount, op.courseId);
       sp = swaps.reduce((s, o) => applyOp(s, o, data), sp);
+    } else if (op.op === "im_qty" || op.op === "im_replace" || op.op === "im_add") {
+      // An Instamart change shouldn't quietly change the food: keep every dish as it is.
+      for (const c of sp.courses) sp = lockCourse(ev, sp, data, c.id);
+      sp = applyOp(sp, op, data);
     } else if (op.op === "set_qty") {
       // Keep the dish the organiser is looking at; only its quantity changes.
       sp = applyOp(lockCourse(ev, sp, data, op.courseId), op, data);
@@ -83,6 +87,16 @@ export function diff(before: Plan, after: Plan): string[] {
     }
   }
   for (const [id, c] of a) if (!b.has(id)) out.push(`Removed the ${COURSE_LABEL[c.course].toLowerCase()}`);
+  // Instamart supplies and extras (drinks are covered by their course above)
+  const im = (p: Plan) => new Map((p.supplies?.lines ?? []).filter((l) => l.course !== "drink").map((l) => [l.productId, l]));
+  const ia = im(before);
+  const ib = im(after);
+  for (const [id, l] of ib) {
+    const prev = ia.get(id);
+    if (!prev) out.push(`Instamart: added ${l.name} × ${l.qty}`);
+    else if (prev.qty !== l.qty) out.push(`Instamart: ${l.name} × ${l.qty}`);
+  }
+  for (const [id, l] of ia) if (!ib.has(id)) out.push(`Instamart: removed ${l.name}`);
   return out;
 }
 

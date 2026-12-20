@@ -66,8 +66,8 @@ export interface Product {
   perPerson: number;
   emoji: string;
   imageUrl?: string;
-  /** Plates, cups etc. are "supply"; drinks are sold by serving (250 ml) */
-  category?: "supply" | "drink";
+  /** Plates, cups etc. are "supply" (sized to headcount); drinks are sold by serving (250 ml); "other" is anything added from search */
+  category?: "supply" | "drink" | "other";
   drinkKind?: DrinkKind;
   /** Pack size as Instamart writes it, e.g. "1 l" (sandbox stub only) */
   qtyDesc?: string;
@@ -123,6 +123,10 @@ export interface RestaurantOrder {
 export interface SuppliesLine {
   productId: string;
   course?: "drink";
+  /** Added by the organiser from Instamart search */
+  added?: boolean;
+  /** People (or servings) one pack covers; only for items sized per person */
+  unitsPerPack?: number;
   name: string;
   packLabel: string;
   emoji: string;
@@ -213,6 +217,19 @@ export interface MenuSpec {
   avoid: string[];
   /** Allergy and other notes; Gemini removes clashing dishes */
   note: string;
+  /** The organiser's changes to the Instamart order */
+  instamart?: InstamartEdits;
+}
+
+export interface InstamartEdits {
+  /** Packs set by hand; 0 removes the item */
+  qty?: Record<string, number>;
+  /** Product swapped for another: from id → to id */
+  replace?: Record<string, string>;
+  /** Product ids added from search, in the order added */
+  add?: string[];
+  /** Details of every product picked from search (so it can be priced) */
+  products?: Product[];
 }
 
 export interface CourseView {
@@ -261,7 +278,10 @@ export type MenuOp =
   | { op: "avoid"; keyword: string }
   | { op: "unlock"; courseId: string }
   | { op: "cheaper"; amount?: number; courseId?: string }
-  | { op: "set_budget"; perHead: number };
+  | { op: "set_budget"; perHead: number }
+  | { op: "im_qty"; productId: string; qty: number }
+  | { op: "im_replace"; productId: string; product: Product }
+  | { op: "im_add"; product: Product; qty?: number };
 
 export interface Suggestion {
   label: string;

@@ -21,6 +21,8 @@ import {
   type MenuResult,
   type Plan,
   type Priority,
+  type Product,
+  type SuppliesLine,
 } from "@/lib/types";
 
 interface Meta {
@@ -37,7 +39,7 @@ const PRIORITIES: { id: Priority; label: string }[] = [
 
 /**
  * The menu builder: one card per course, each from whichever restaurant
- * suits it (or Instamart for drinks). Swap any course, change quantities,
+ * suits it (or Instamart for drinks). Change any item, change quantities,
  * add or drop courses, or ask Swiggy in plain words. Every change is
  * re-priced by code and checked against the budget.
  */
@@ -52,6 +54,7 @@ export default function MenuBuilder() {
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
   const [swap, setSwap] = useState<CourseView | null>(null);
   const [adding, setAdding] = useState(false);
+  const [im, setIm] = useState<{ line?: SuppliesLine } | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const reqId = useRef(0);
 
@@ -261,7 +264,7 @@ export default function MenuBuilder() {
 
         <div className={`space-y-3 px-3 pt-3 transition-opacity ${loading ? "opacity-60" : ""}`}>
           {courses.map((c) => (
-            <CourseCard key={c.id} c={c} busy={loading} onSwap={() => setSwap(c)} run={run} />
+            <CourseCard key={c.id} c={c} busy={loading} onSwap={() => setSwap(c)} onChangeIm={(line) => setIm({ line })} run={run} />
           ))}
           <button
             onClick={() => setAdding(true)}
@@ -269,7 +272,7 @@ export default function MenuBuilder() {
           >
             + Add a course
           </button>
-          {plan.supplies && plan.supplies.lines.some((l) => l.course !== "drink") && <Supplies plan={plan} />}
+          <Supplies plan={plan} busy={loading} run={run} onAdd={() => setIm({})} onChange={(line) => setIm({ line })} />
           <Orders plan={plan} />
         </div>
       </Screen>
@@ -314,6 +317,17 @@ export default function MenuBuilder() {
           onPick={async (ops) => {
             setSwap(null);
             await run(ops);
+          }}
+        />
+      )}
+      {im && (
+        <InstamartSheet
+          line={im.line}
+          headcount={ev.headcount}
+          onClose={() => setIm(null)}
+          onPick={async (op) => {
+            setIm(null);
+            await run([op]);
           }}
         />
       )}
@@ -391,7 +405,19 @@ function Budget({ plan, over, loading }: { plan: Plan; over: number; loading: bo
   );
 }
 
-function CourseCard({ c, busy, onSwap, run }: { c: CourseView; busy: boolean; onSwap: () => void; run: (ops: MenuOp[]) => Promise<unknown> }) {
+function CourseCard({
+  c,
+  busy,
+  onSwap,
+  onChangeIm,
+  run,
+}: {
+  c: CourseView;
+  busy: boolean;
+  onSwap: () => void;
+  onChangeIm: (line: SuppliesLine) => void;
+  run: (ops: MenuOp[]) => Promise<unknown>;
+}) {
   const empty = c.lines.length === 0 && c.drinks.length === 0;
   return (
     <section className="overflow-hidden rounded-3xl bg-white">
@@ -450,15 +476,7 @@ function CourseCard({ c, busy, onSwap, run }: { c: CourseView; busy: boolean; on
       {c.drinks.length > 0 && (
         <ul className="divide-y divide-line px-3">
           {c.drinks.map((d) => (
-            <li key={d.productId} className="flex items-center gap-2 py-2.5 text-[13px]">
-              <span className="text-lg">{d.emoji}</span>
-              <span className="min-w-0 flex-1">
-                <span className="font-semibold">{d.name}</span>
-                <span className="block text-[11px] text-ink-3">Instamart · {d.packLabel}</span>
-              </span>
-              <span className="text-ink-3">{d.qty} ×</span>
-              <span className="w-14 text-right font-semibold">{inr(d.total)}</span>
-            </li>
+            <InstamartRow key={d.productId} line={d} busy={busy} run={run} onChange={() => onChangeIm(d)} />
           ))}
         </ul>
       )}
@@ -471,7 +489,7 @@ function CourseCard({ c, busy, onSwap, run }: { c: CourseView; busy: boolean; on
       )}
       <div className="flex items-center gap-2 border-t border-line px-3 py-2">
         <button disabled={busy} onClick={onSwap} className="rounded-full bg-brand-soft px-3 py-1.5 text-[12px] font-extrabold text-brand">
-          ⇄ Swap
+          ⇄ Change item
         </button>
         {c.course === "drink" && (
           <button
@@ -555,7 +573,7 @@ function SwapSheet({
   const others = options?.filter((o) => !o.current) ?? [];
   const name = COURSE_LABEL[course.course].toLowerCase();
   return (
-    <Sheet title={`Swap the ${name}`} onClose={onClose} tall>
+    <Sheet title={`Change the ${name}`} onClose={onClose} tall>
       {(course.lines.length > 0 || course.drinks.length > 0) && (
         <div className="mb-3 rounded-2xl bg-veg/5 p-3 ring-1 ring-veg/40">
           <div className="text-[11px] font-bold uppercase tracking-wide text-veg">Now on the menu</div>
@@ -690,7 +708,7 @@ function AddCourseSheet({ have, onClose, onAdd }: { have: Course[]; onClose: () 
   );
 }
 
-const CHAT_IDEAS = ["Make it cheaper", "Add a dessert", "Make the starter Chinese", "Swap the main to biryani", "Fewer restaurants please"];
+const CHAT_IDEAS = ["Make it cheaper", "Add a dessert", "Make the starter Chinese", "Change the main to biryani", "Fewer restaurants please"];
 
 function ChatSheet({
   ev,
@@ -728,7 +746,7 @@ function ChatSheet({
       setChat((c) => [...c, { role: "bot", text: data.reply, changes: data.changes, money: data.money }]);
       if (data.applied) onResult(data.result, data.event);
     } catch {
-      setChat((c) => [...c, { role: "bot", text: "Sorry, something went wrong. Try again, or use Swap on the menu." }]);
+      setChat((c) => [...c, { role: "bot", text: "Sorry, something went wrong. Try again, or use Change item on the menu." }]);
     } finally {
       setBusy(false);
     }
@@ -790,32 +808,202 @@ function ChatSheet({
   );
 }
 
-function Supplies({ plan }: { plan: Plan }) {
-  const lines = plan.supplies!.lines.filter((l) => l.course !== "drink");
+/** One Instamart item: change it, set the packs, or remove it. */
+function InstamartRow({ line, busy, run, onChange }: { line: SuppliesLine; busy: boolean; run: (ops: MenuOp[]) => Promise<unknown>; onChange: () => void }) {
+  return (
+    <li className="flex items-start gap-2 py-2.5 text-[13px]">
+      <span className="pt-0.5 text-lg">{line.emoji}</span>
+      <div className="min-w-0 flex-1">
+        <div className="font-semibold leading-snug">{line.name}</div>
+        <div className="text-[11px] text-ink-3">
+          Instamart · {line.packLabel}
+          {line.added ? " · added by you" : ""}
+        </div>
+        <div className="mt-1 flex gap-3 text-[11px] font-extrabold">
+          <button disabled={busy} onClick={onChange} className="text-brand">
+            Change item
+          </button>
+          <button disabled={busy} onClick={() => run([{ op: "im_qty", productId: line.productId, qty: 0 }])} className="text-ink-3">
+            Remove
+          </button>
+        </div>
+      </div>
+      <div className="shrink-0 text-right">
+        <QtyStepper qty={line.qty} disabled={busy} onChange={(q) => run([{ op: "im_qty", productId: line.productId, qty: q }])} />
+        <div className="mt-0.5 text-[11px] text-ink-3">
+          ₹{line.unitPrice} · {inr(line.total)}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function Supplies({
+  plan,
+  busy,
+  run,
+  onAdd,
+  onChange,
+}: {
+  plan: Plan;
+  busy: boolean;
+  run: (ops: MenuOp[]) => Promise<unknown>;
+  onAdd: () => void;
+  onChange: (line: SuppliesLine) => void;
+}) {
+  const lines = (plan.supplies?.lines ?? []).filter((l) => l.course !== "drink");
   return (
     <section className="overflow-hidden rounded-3xl bg-white">
       <div className="flex items-center gap-3 border-b border-line bg-mart p-3">
         <span className="grid h-11 w-11 place-items-center rounded-xl bg-white text-2xl">🧺</span>
         <div className="flex-1">
-          <div className="text-[15px] font-extrabold">Supplies</div>
+          <div className="text-[15px] font-extrabold">Supplies & extras</div>
           <div className="text-xs text-ink-3">Instamart · arrives in ~10 mins</div>
         </div>
         <div className="text-[15px] font-extrabold">{inr(lines.reduce((s, l) => s + l.total, 0))}</div>
       </div>
-      <ul className="divide-y divide-line px-3">
-        {lines.map((s) => (
-          <li key={s.productId} className="flex items-center gap-2 py-2.5 text-[13px]">
-            <span className="text-lg">{s.emoji}</span>
-            <span className="flex-1">
-              <span className="font-semibold">{s.name}</span>
-              <span className="block text-xs text-ink-3">{s.packLabel}</span>
-            </span>
-            <span className="text-ink-3">{s.qty} ×</span>
-            <span className="w-14 text-right font-semibold">{inr(s.total)}</span>
-          </li>
-        ))}
-      </ul>
+      {lines.length > 0 ? (
+        <ul className="divide-y divide-line px-3">
+          {lines.map((l) => (
+            <InstamartRow key={l.productId} line={l} busy={busy} run={run} onChange={() => onChange(l)} />
+          ))}
+        </ul>
+      ) : (
+        <div className="px-3 py-3 text-[12px] text-ink-3">Nothing from Instamart yet. Add plates, ice, snacks or anything else.</div>
+      )}
+      <button disabled={busy} onClick={onAdd} className="w-full border-t border-line py-2.5 text-[13px] font-extrabold text-brand">
+        + Add from Instamart
+      </button>
     </section>
+  );
+}
+
+const IM_IDEAS = ["Ice", "Paper plates", "Bowls", "Water", "Chips", "Namkeen", "Cake", "Garbage bags", "Wet wipes"];
+
+/** Search Instamart to add an item, or to change one already in the order. */
+function InstamartSheet({
+  line,
+  headcount,
+  onClose,
+  onPick,
+}: {
+  line?: SuppliesLine;
+  headcount: number;
+  onClose: () => void;
+  onPick: (op: MenuOp) => void;
+}) {
+  const start = line ? line.name.split(",")[0].replace(/\b(soft drink|fruit drink)\b/i, "").trim() || line.name : "";
+  const [q, setQ] = useState(start);
+  const [results, setResults] = useState<Product[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (!q.trim()) {
+      setResults([]);
+      return;
+    }
+    setResults(null);
+    const t = setTimeout(() => {
+      fetch(`/api/instamart/search?q=${encodeURIComponent(q.trim())}`)
+        .then((r) => r.json())
+        .then((d) => live && setResults(d.products ?? []))
+        .catch(() => live && setResults([]));
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [q]);
+  const others = (results ?? []).filter((p) => p.id !== line?.productId);
+  return (
+    <Sheet title={line ? `Change ${line.name}` : "Add from Instamart"} onClose={onClose} tall>
+      {line && (
+        <div className="mb-3 rounded-2xl bg-veg/5 p-3 ring-1 ring-veg/40">
+          <div className="text-[11px] font-bold uppercase tracking-wide text-veg">Now in the order</div>
+          <div className="mt-0.5 text-[13px]">
+            <span className="font-bold">
+              {line.emoji} {line.name}
+            </span>
+            <span className="text-[11px] text-ink-3">
+              {" "}
+              · {line.qty} × {line.packLabel} · {inr(line.total)}
+            </span>
+          </div>
+        </div>
+      )}
+      <form onSubmit={(e) => e.preventDefault()} className="mb-2">
+        <input
+          autoFocus
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search Instamart: ice, cups, chips…"
+          className="w-full rounded-xl bg-[#f2f2f7] px-3 py-2.5 text-[14px] outline-none"
+        />
+      </form>
+      {!line && (
+        <div className="no-scrollbar -mx-4 mb-3 flex gap-2 overflow-x-auto px-4">
+          {IM_IDEAS.map((i) => (
+            <button
+              key={i}
+              onClick={() => setQ(i)}
+              className={`shrink-0 rounded-full px-3 py-1.5 text-[12px] font-bold ring-1 ${
+                q === i ? "bg-ink text-white ring-ink" : "bg-white text-ink-2 ring-line"
+              }`}
+            >
+              {i}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="mb-1.5 text-[12px] font-bold text-ink-3">
+        {line ? "Tap one to use it instead · price change shown for the whole order" : "Tap one to add it · plates, cups and drinks are sized for your headcount"}
+      </div>
+      {results === null && <div className="animate-pulse py-6 text-center text-[13px] text-ink-3">Searching Instamart…</div>}
+      {results !== null && q.trim() && others.length === 0 && (
+        <div className="py-6 text-center text-[13px] text-ink-3">Nothing found for “{q.trim()}”. Try another word.</div>
+      )}
+      <div className="space-y-2">
+        {others.map((p) => {
+          // Same sizing as the server: a change keeps the servings, an addition covers the headcount.
+          const packs = line
+            ? line.unitsPerPack && p.perPerson > 0
+              ? Math.max(1, Math.ceil((line.qty * line.unitsPerPack) / p.unitsPerPack))
+              : line.qty
+            : p.perPerson > 0
+              ? Math.max(1, Math.ceil((headcount * p.perPerson) / p.unitsPerPack))
+              : 1;
+          const delta = line ? packs * p.price - line.total : 0;
+          return (
+            <button
+              key={p.id}
+              onClick={() => onPick(line ? { op: "im_replace", productId: line.productId, product: p } : { op: "im_add", product: p })}
+              className="flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left ring-1 ring-line active:bg-brand-soft"
+            >
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-mart text-xl">{p.emoji}</span>
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-bold leading-snug">{p.name}</div>
+                <div className="mt-0.5 text-[11px] text-ink-3">
+                  {p.packLabel} · ₹{p.price} a pack
+                </div>
+                <div className="text-[11px] text-ink-3">
+                  {packs} pack{packs > 1 ? "s" : ""}
+                  {p.perPerson > 0 && !line ? ` for ${headcount} people` : ""} · {inr(packs * p.price)}
+                </div>
+              </div>
+              <div className="shrink-0 text-right">
+                {line ? (
+                  <span className={`text-[13px] font-extrabold ${delta > 0 ? "text-warn" : "text-veg"}`}>
+                    {delta > 0 ? "+" : delta < 0 ? "−" : "±"}
+                    {inr(Math.abs(delta))}
+                  </span>
+                ) : (
+                  <span className="rounded-lg bg-white px-2.5 py-1 text-[12px] font-extrabold text-veg ring-1 ring-line">ADD</span>
+                )}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </Sheet>
   );
 }
 

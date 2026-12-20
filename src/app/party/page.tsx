@@ -29,7 +29,7 @@ export default function PartyTab() {
           </div>
           <div className="space-y-2 px-4 py-3 text-[13px] text-ink-2">
             <div className="flex gap-2">✅ Tell us headcount, budget per head and veg / Jain / non-veg split</div>
-            <div className="flex gap-2">🍱 Get food plans from up to 5 restaurants, plates and water from Instamart</div>
+            <div className="flex gap-2">🍱 Say what to serve; get a menu across restaurants, plus drinks and plates from Instamart</div>
             <div className="flex gap-2">🧾 Download a bill for reimbursement; earn Swiggy credit for your club</div>
           </div>
           <div className="mx-4 mb-4 rounded-xl bg-brand py-3 text-center text-[15px] font-extrabold text-white">Plan event food</div>

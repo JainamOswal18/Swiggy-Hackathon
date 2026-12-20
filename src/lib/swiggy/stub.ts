@@ -2,7 +2,8 @@ import "server-only";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { Restaurant } from "../types";
-import { RESTAURANTS, SUPPLIES } from "./mock-data";
+import { INSTAMART_CATALOG, RESTAURANTS } from "./mock-data";
+import { matchProducts } from "./match";
 
 /**
  * Local stand-in for Swiggy's Food and Instamart MCP servers, for
@@ -270,8 +271,10 @@ export function buildStubServer(server: "food" | "im") {
       "search_products",
       { description: "Search Instamart products", inputSchema: { query: z.string(), offset: z.number().optional(), ...location } },
       async ({ query }) => {
-        const words = query.toLowerCase().split(/\s+/).filter((w) => w.length > 2 && !/^(litre|liter|pack|drink)$/.test(w));
-        const hits = SUPPLIES.filter((p) => words.some((w) => p.name.toLowerCase().includes(w.replace(/s$/, ""))));
+        const q = query.toLowerCase();
+        const words = q.split(/\s+/).filter((w) => w.length > 2 && !/^(litre|liter|pack|drink|drinks|beverages?)$/.test(w));
+        const wantsDrinks = /\b(drinks?|beverages?|cold drinks?)\b/.test(q);
+        const hits = matchProducts(INSTAMART_CATALOG, words, wantsDrinks);
         return reply(
           {
             query,
@@ -308,7 +311,7 @@ export function buildStubServer(server: "food" | "im") {
       async ({ items }) => {
         state.imCart = items.map((i) => ({ spinId: i.spinId, quantity: i.quantity }));
         const lines = state.imCart.map((c) => {
-          const p = SUPPLIES.find((s) => `${s.id}-spin` === c.spinId);
+          const p = INSTAMART_CATALOG.find((s) => `${s.id}-spin` === c.spinId || s.id === c.spinId);
           return { spinId: c.spinId, name: p?.name ?? c.spinId, quantity: c.quantity, total: (p?.price ?? 0) * c.quantity };
         });
         const item_total = lines.reduce((s, l) => s + l.total, 0);
@@ -321,7 +324,7 @@ export function buildStubServer(server: "food" | "im") {
       { description: "Place the Instamart cart (stub: fake order, no payment)", inputSchema: { addressId: z.string(), paymentMethod: z.string().optional() } },
       async () => {
         if (!state.imCart.length) return fail("Cart is empty");
-        const to_pay = state.imCart.reduce((s, c) => s + (SUPPLIES.find((p) => `${p.id}-spin` === c.spinId)?.price ?? 0) * c.quantity, 0) + 15;
+        const to_pay = state.imCart.reduce((s, c) => s + (INSTAMART_CATALOG.find((p) => `${p.id}-spin` === c.spinId || p.id === c.spinId)?.price ?? 0) * c.quantity, 0) + 15;
         const order: Order = { orderId: newOrderId("IM"), domain: "im", restaurantName: "Instamart", to_pay, placedAt: Date.now() };
         state.orders.push(order);
         state.imCart = [];

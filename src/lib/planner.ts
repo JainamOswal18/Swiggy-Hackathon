@@ -25,7 +25,7 @@ export function sizeSupplies(headcount: number, products: Product[]): SuppliesOr
     .filter((p) => p.category !== "drink")
     .map((p) => {
       const qty = Math.ceil((headcount * p.perPerson) / p.unitsPerPack);
-      return { productId: p.id, name: p.name, packLabel: p.packLabel, emoji: p.emoji, qty, unitPrice: p.price, total: qty * p.price };
+      return { productId: p.id, name: p.name, packLabel: p.packLabel, emoji: p.emoji, qty, unitPrice: p.price, total: qty * p.price, unitsPerPack: p.unitsPerPack };
     });
   const itemTotal = lines.reduce((s, l) => s + l.total, 0);
   return { lines, itemTotal, handlingFee: INSTAMART_HANDLING_FEE, total: itemTotal + INSTAMART_HANDLING_FEE };

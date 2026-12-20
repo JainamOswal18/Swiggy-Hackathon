@@ -302,6 +302,48 @@ async function searchSupplies(): Promise<Product[]> {
   return out;
 }
 
+const EMOJI: [RegExp, string][] = [
+  [/plate/i, "🍽️"], [/bowl/i, "🥣"], [/cup|glass/i, "🥤"], [/spoon|fork|cutlery/i, "🥄"], [/napkin|tissue|wipe/i, "🧻"],
+  [/water/i, "💧"], [/juice/i, "🧃"], [/coffee/i, "☕"], [/buttermilk|chaas|lassi/i, "🥛"], [/cola|soda|soft drink|can/i, "🥤"],
+  [/ice/i, "🧊"], [/chips|namkeen|snack/i, "🥔"], [/biscuit|cookie/i, "🍪"], [/cake/i, "🎂"],
+];
+
+/**
+ * Instamart search for the organiser (Instamart MCP search_products).
+ * Plates, cups, water and drinks are sized per person like the planned
+ * supplies; anything else starts at one pack.
+ */
+export async function searchInstamart(query: string): Promise<Product[]> {
+  const res = await callTool("im", "search_products", { query, ...(await loc()) });
+  const out: Product[] = [];
+  for (const prod of findArray(res, ["products", "items", "results"])) {
+    if (prod.inStock === false || prod.isAvail === false) continue;
+    const name = str(prod.displayName);
+    const variations = findArray(prod, ["variations", "variants"]);
+    const v = (variations.length ? variations : [prod]).find((x) => x.isInStockAndAvailable !== false) ?? prod;
+    const desc = str(v.quantityDescription ?? prod.quantityDescription);
+    const priceObj = isObj(v.price) ? v.price : {};
+    const price = rupees(priceObj.offerPrice ?? priceObj.mrp ?? v.price);
+    if (!name || !Number.isFinite(price) || price <= 0) continue;
+    const known = SUPPLY_QUERIES.find((s) => s.match.test(name));
+    const units = known ? unitsIn(`${desc} ${name}`, known.kind) : 0;
+    const sized = known && units > 0;
+    out.push({
+      id: str(v.spinId ?? v.skuId ?? prod.productId),
+      name,
+      packLabel: desc || "1 pack",
+      price: Math.round(price),
+      unitsPerPack: sized ? Math.max(1, Math.floor(units / known.perPerson + 1e-9)) : 1,
+      perPerson: sized ? 1 : 0,
+      emoji: known?.emoji ?? EMOJI.find(([re]) => re.test(name))?.[1] ?? "🛒",
+      imageUrl: str(v.imageUrl ?? prod.imageUrl) || undefined,
+      category: known ? (known.drink ? "drink" : "supply") : "other",
+      drinkKind: known?.drink,
+    });
+  }
+  return out;
+}
+
 /* ---------- cache + snapshot ---------- */
 
 async function readSnapshot() {

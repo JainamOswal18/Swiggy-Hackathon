@@ -346,9 +346,44 @@ function instamartCourse(ctx: Ctx, cs: CourseSpec): CourseOut {
   }
   for (const { p, servings: s } of plan) {
     const qty = cs.qty?.veg ?? Math.ceil(s / p.unitsPerPack);
-    out.drinks.push({ productId: p.id, course: "drink", name: p.name, packLabel: p.packLabel, emoji: p.emoji, qty, unitPrice: p.price, total: qty * p.price });
+    out.drinks.push({ productId: p.id, course: "drink", name: p.name, packLabel: p.packLabel, emoji: p.emoji, qty, unitPrice: p.price, total: qty * p.price, unitsPerPack: p.unitsPerPack });
   }
+  out.drinks = instamartEdits(ctx, out.drinks, false);
   return out;
+}
+
+/** The organiser's Instamart changes: swapped products, set quantities, removed and added items. */
+function instamartEdits(ctx: Ctx, planned: SuppliesLine[], withAdds: boolean): SuppliesLine[] {
+  const ed = ctx.spec.instamart;
+  if (!ed) return planned;
+  const known = new Map([...ctx.data.products, ...(ed.products ?? [])].map((p) => [p.id, p]));
+  const line = (p: Product, qty: number, extra: Partial<SuppliesLine> = {}): SuppliesLine => ({
+    productId: p.id, name: p.name, packLabel: p.packLabel, emoji: p.emoji, qty, unitPrice: p.price, total: qty * p.price,
+    unitsPerPack: p.perPerson > 0 ? p.unitsPerPack : undefined, ...extra,
+  });
+  const out: SuppliesLine[] = [];
+  for (const l of planned) {
+    const to = ed.replace?.[l.productId] ? known.get(ed.replace[l.productId]) : undefined;
+    if (to && !planned.some((x) => x !== l && x.productId === to.id)) {
+      // Same number of servings in the new pack size; things that aren't per person keep the count.
+      const servings = l.unitsPerPack ? l.qty * l.unitsPerPack : 0;
+      const qty = servings && to.perPerson > 0 ? Math.max(1, Math.ceil(servings / to.unitsPerPack)) : l.qty;
+      out.push(line(to, qty, { course: l.course }));
+    } else out.push(l);
+  }
+  for (const id of withAdds ? (ed.add ?? []) : []) {
+    const p = known.get(id);
+    if (p && !out.some((l) => l.productId === id)) {
+      const qty = p.perPerson > 0 ? Math.max(1, Math.ceil((ctx.headcount * p.perPerson) / p.unitsPerPack)) : 1;
+      out.push(line(p, qty, { added: true }));
+    }
+  }
+  return out
+    .map((l) => {
+      const q = ed.qty?.[l.productId];
+      return q === undefined ? l : { ...l, qty: q, total: q * l.unitPrice };
+    })
+    .filter((l) => l.qty > 0);
 }
 
 function assemble(ctx: Ctx, courses: CourseOut[]): Solution | null {
@@ -364,7 +399,8 @@ function assemble(ctx: Ctx, courses: CourseOut[]): Solution | null {
   const orders = [...byR.entries()].map(([rid, ls]) => priceOrder(ctx.rmap.get(rid)!, ls.map(plain)));
   const drinkLines = courses.flatMap((c) => c.drinks);
   const base = ctx.event.supplies ? sizeSupplies(ctx.headcount, ctx.data.products) : null;
-  const imLines = [...drinkLines, ...(base?.lines ?? [])];
+  // Drinks were edited in their course; supplies and added items here.
+  const imLines = [...drinkLines, ...instamartEdits(ctx, base?.lines ?? [], true)];
   const supplies = imLines.length
     ? {
         lines: imLines,
@@ -708,6 +744,35 @@ export function applyOp(spec: MenuSpec, op: MenuOp, data: MenuData): MenuSpec {
         delete cs.qty;
       }
       break;
+    case "im_qty": {
+      const ed = (s.instamart ??= {});
+      ed.qty = { ...ed.qty, [op.productId]: Math.max(0, Math.min(500, Math.round(op.qty))) };
+      break;
+    }
+    case "im_replace": {
+      const ed = (s.instamart ??= {});
+      ed.products = [...(ed.products ?? []).filter((p) => p.id !== op.product.id), op.product];
+      // An item the organiser added: swap it in the added list.
+      if (ed.add?.includes(op.productId)) ed.add = ed.add.map((id) => (id === op.productId ? op.product.id : id));
+      else {
+        // Point anything already swapped to this product at the new one.
+        const origin = Object.entries(ed.replace ?? {}).find(([, to]) => to === op.productId)?.[0] ?? op.productId;
+        ed.replace = { ...ed.replace, [origin]: op.product.id };
+      }
+      if (ed.qty) {
+        delete ed.qty[op.productId];
+        delete ed.qty[op.product.id];
+      }
+      break;
+    }
+    case "im_add": {
+      const ed = (s.instamart ??= {});
+      ed.products = [...(ed.products ?? []).filter((p) => p.id !== op.product.id), op.product];
+      if (!ed.add?.includes(op.product.id)) ed.add = [...(ed.add ?? []), op.product.id];
+      if (op.qty !== undefined) ed.qty = { ...ed.qty, [op.product.id]: Math.max(1, Math.round(op.qty)) };
+      else if (ed.qty?.[op.product.id] === 0) delete ed.qty[op.product.id];
+      break;
+    }
   }
   return s;
 }

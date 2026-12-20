@@ -1,5 +1,6 @@
 import "server-only";
 import { geminiJSON } from "../gemini";
+import { searchInstamartProducts } from "../swiggy";
 import {
   COURSES,
   CUISINES,
@@ -188,6 +189,7 @@ interface FlatOp {
   pref?: string;
   amount?: number;
   perHead?: number;
+  productId?: string;
 }
 
 const OP_NAMES = [
@@ -205,6 +207,9 @@ const OP_NAMES = [
   "unlock",
   "cheaper",
   "set_budget",
+  "instamart_add",
+  "instamart_change",
+  "instamart_qty",
 ];
 
 export async function chatEdit(
@@ -223,7 +228,7 @@ export async function chatEdit(
     from: c.source === "instamart" ? "Instamart" : c.from.join(", "),
     dishes: [
       ...c.lines.map((l) => ({ dish: l.name, restaurant: l.restaurantName, for: l.groupLabel ?? l.group, people: l.people, qty: l.qty, jain: l.jain })),
-      ...c.drinks.map((d) => ({ dish: d.name, restaurant: "Instamart", for: "Everyone", qty: d.qty })),
+      ...c.drinks.map((d) => ({ dish: d.name, restaurant: "Instamart", for: "Everyone", packs: d.qty, productId: d.productId })),
     ],
     notes: c.notes,
   }));
@@ -240,6 +245,8 @@ Event: ${event.headcount} people (${event.diet.veg} veg, ${event.diet.jain} Jain
 Priority: ${result.spec.priority}. Jain rule: ${result.spec.jainMode}. Non-veg preference: ${result.spec.nonvegPref}. Avoiding: ${result.spec.avoid.join(", ") || "nothing"}.
 
 Current menu (JSON): ${JSON.stringify(menu)}
+
+Instamart supplies and extras (JSON): ${JSON.stringify((plan.supplies?.lines ?? []).filter((l) => l.course !== "drink").map((l) => ({ item: l.name, pack: l.packLabel, packs: l.qty, productId: l.productId })))}
 
 Alternatives per course (JSON; priceChange is the exact change to the total if chosen): ${JSON.stringify(opts)}
 
@@ -261,6 +268,9 @@ Operations:
 - cheaper {amount?, courseId?}: when asked to cut cost or save money ("save 500", "make the starter cheaper").
 - set_budget {perHead}: only if they give a new per-head budget.
 - unlock {courseId}: let the planner choose that course again.
+- instamart_add {keyword, qty?}: add something from Instamart by search words, e.g. "ice", "paper bowls", "chips", "cake" (qty = packs, only if they say).
+- instamart_change {productId, keyword}: replace an Instamart item (a drink or supply, productId from the data) with a new product. keyword is required: search words for the NEW product, e.g. "change the cola to lemon soda" → keyword "lemon soda".
+- instamart_qty {productId, qty}: set the packs of an Instamart item; qty 0 removes it.
 
 Rules: Prefer "pick" when an alternative matches the request. When they ask to save or cut a rupee amount, or just to make it cheaper, use "cheaper" (with amount if given), not "pick". Use several operations if needed. If the message is only a question, answer it from the data with no operations. If it can't be done, say why with no operations.
 reply: one or two short, friendly sentences saying what you changed or answering. Do not state new totals or do arithmetic; the app shows the new total.`;
@@ -290,6 +300,7 @@ reply: one or two short, friendly sentences saying what you changed or answering
               pref: { type: "STRING", enum: ["chicken", "egg", "any", "veg"] },
               amount: { type: "NUMBER" },
               perHead: { type: "NUMBER" },
+              productId: { type: "STRING" },
             },
             required: ["op"],
           },
@@ -301,8 +312,31 @@ reply: one or two short, friendly sentences saying what you changed or answering
   );
   if (!ai) return { ...rulesChat(result, message), source: "rules" };
   const ids = new Set((plan.courses ?? []).map((c) => c.id));
-  const ops = ai.ops.map((f) => toOp(f, ids, options)).filter((o): o is MenuOp => o !== null);
+  const imIds = new Set((plan.supplies?.lines ?? []).map((l) => l.productId));
+  const ops: MenuOp[] = [];
+  for (const f of ai.ops) {
+    const op = f.op.startsWith("instamart_") ? await instamartOp(f, imIds, message) : toOp(f, ids, options);
+    if (op) ops.push(op);
+    else console.warn("menu chat: dropped op", JSON.stringify(f));
+  }
+  // Never claim an edit that didn't hold up.
+  if (ai.ops.length && !ops.length) return { reply: "Sorry, I couldn't make that change. Try Change item on the menu, or say it another way.", ops, source: "gemini" };
   return { reply: ai.reply, ops, source: "gemini" };
+}
+
+/** Instamart edits from chat: search words → the first product Instamart finds. */
+async function instamartOp(f: FlatOp, imIds: Set<string>, message: string): Promise<MenuOp | null> {
+  const qty = typeof f.qty === "number" && f.qty >= 0 && f.qty <= 200 ? Math.round(f.qty) : undefined;
+  if (f.op === "instamart_qty") return f.productId && imIds.has(f.productId) && qty !== undefined ? { op: "im_qty", productId: f.productId, qty } : null;
+  // If the model left out the search words, take what follows "to" / "with" / "for" in the message.
+  const words = f.keyword?.trim() || message.match(/\b(?:to|with|for)\s+(?:a |an |some )?([a-z][a-z0-9 .]{1,40}?)(?:\s+(?:instead|please|from instamart))?[.!?]*$/i)?.[1]?.trim();
+  if (!words) return null;
+  const { products } = await searchInstamartProducts(words).catch(() => ({ products: [] }));
+  const found = products.find((p) => p.id !== f.productId);
+  if (!found) return null;
+  if (f.op === "instamart_add") return { op: "im_add", product: found, qty: qty && qty > 0 ? qty : undefined };
+  if (f.op === "instamart_change") return f.productId && imIds.has(f.productId) ? { op: "im_replace", productId: f.productId, product: found } : null;
+  return null;
 }
 
 /** Flat op from the model → a checked MenuOp (or null if it doesn't hold up). */
@@ -366,5 +400,5 @@ function rulesChat(result: MenuResult, message: string): { reply: string; ops: M
   if (/add|include|also/.test(t) && add) return { reply: `Added a ${COURSE_LABEL[add].toLowerCase()}.`, ops: [{ op: "add_course", course: add }] };
   const cuisine = CUISINES.find((c) => t.includes(CUISINE_LABEL[c].toLowerCase()) || t.includes(c));
   if (cuisine && named) return { reply: `Switched the ${COURSE_LABEL[named.course].toLowerCase()} to ${CUISINE_LABEL[cuisine]}.`, ops: [{ op: "set_cuisine", courseId: named.id, cuisine }] };
-  return { reply: "The AI assistant is unavailable right now. Use Swap and Add course on the menu, or try a simpler request.", ops: [] };
+  return { reply: "The AI assistant is unavailable right now. Use Change item and Add course on the menu, or try a simpler request.", ops: [] };
 }
