@@ -61,7 +61,7 @@ Rules:
 - courseCuisine: when they tie a cuisine to a course, e.g. "Chinese starters" → {course: starter, cuisine: chinese}.
 - drinksFrom: instamart (packaged) or restaurant. drinkKinds from ${DRINKS.join(", ")}.
 - jainMode: every (Jain option in every course) or main. nonvegPref: chicken, egg, any, veg (all veg). priority: rated (taste), value (cheap), fewest (fewer restaurants).
-- mustHave: short dish names they insist on, as written on menus (e.g. "pav bhaji", "biryani").
+- mustHave: every specific dish they say they want, as written on menus, one entry each (e.g. "thali and pav bhaji" → ["thali", "pav bhaji"]). Not cuisines, courses or drinks.
 - avoid: single ingredient or dish words to keep off the menu (e.g. "mushroom", "peanut").
 - note: allergies or other notes, in a short sentence.
 - understood: true if the text answers the current question or adds useful preferences. If it is unclear, understood=false and reply asks one short clarifying question.
@@ -109,6 +109,14 @@ Rules:
   if (!said("nonveg", /chicken|egg|non.?veg|meat|mutton|all veg|veg only|pure veg|vegetarian/)) delete ai.nonvegPref;
   if (!said("drink_kinds", /juice|soft|cola|coke|pepsi|soda|sprite|buttermilk|chaas|coffee|mango|orange/)) delete ai.drinkKinds;
   if (!said("drinks_from", /instamart|restaurant|packaged|bottle|fresh/)) delete ai.drinksFrom;
+  // Naming dishes isn't asking for more courses or cuisines: keep only those they mention.
+  if (ai.mustHave?.length && !/spread|everything/.test(t)) {
+    const mentions = (words: [string, string][], x: string) => words.some(([id, re]) => id === x && new RegExp(`\\b(?:${re})\\b`, "i").test(t));
+    ai.courses = ai.courses?.filter((c) => c === "drink" || q.id === "courses" || mentions(COURSE_WORDS, c));
+    ai.cuisines = ai.cuisines?.filter((c) => mentions(CUISINE_WORDS, c));
+    ai.courseCuisine = ai.courseCuisine?.filter((x) => mentions(COURSE_WORDS, x.course) && mentions(CUISINE_WORDS, x.cuisine));
+    if (!ai.cuisines?.length) delete ai.cuisines;
+  }
   // And catch plain statements the model sometimes leaves out.
   if (!ai.drinksFrom && /\binstamart\b/.test(t) && /drink|juice|soda|cola|beverage/.test(t)) ai.drinksFrom = "instamart";
   if (!ai.jainMode && /jain/.test(t) && /only (the )?main|just (the )?main/.test(t)) ai.jainMode = "main";
@@ -320,7 +328,7 @@ reply: one or two short, friendly sentences saying what you changed or answering
     else console.warn("menu chat: dropped op", JSON.stringify(f));
   }
   // Never claim an edit that didn't hold up.
-  if (ai.ops.length && !ops.length) return { reply: "Sorry, I couldn't make that change. Try Change item on the menu, or say it another way.", ops, source: "gemini" };
+  if (ai.ops.length && !ops.length) return { reply: "Sorry, I couldn't make that change. Try Change order on the menu, or say it another way.", ops, source: "gemini" };
   return { reply: ai.reply, ops, source: "gemini" };
 }
 
@@ -400,5 +408,5 @@ function rulesChat(result: MenuResult, message: string): { reply: string; ops: M
   if (/add|include|also/.test(t) && add) return { reply: `Added a ${COURSE_LABEL[add].toLowerCase()}.`, ops: [{ op: "add_course", course: add }] };
   const cuisine = CUISINES.find((c) => t.includes(CUISINE_LABEL[c].toLowerCase()) || t.includes(c));
   if (cuisine && named) return { reply: `Switched the ${COURSE_LABEL[named.course].toLowerCase()} to ${CUISINE_LABEL[cuisine]}.`, ops: [{ op: "set_cuisine", courseId: named.id, cuisine }] };
-  return { reply: "The AI assistant is unavailable right now. Use Change item and Add course on the menu, or try a simpler request.", ops: [] };
+  return { reply: "The AI assistant is unavailable right now. Use Change order and Add course on the menu, or try a simpler request.", ops: [] };
 }

@@ -29,7 +29,8 @@ export async function loadMenuData(note: string, avoid: string[] = []): Promise<
 /** What's on offer near the venue, for the intake questions (no AI review needed). */
 export async function loadCatalog() {
   const raw = await loadSwiggyData();
-  return { catalog: catalog({ restaurants: raw.restaurants, products: raw.supplies }), dataSource: raw.source, restaurantsSearched: raw.restaurants.length };
+  const data: MenuData = { restaurants: raw.restaurants, products: raw.supplies };
+  return { catalog: catalog(data), data, dataSource: raw.source, restaurantsSearched: raw.restaurants.length };
 }
 
 export function catalog(data: MenuData): Catalog {
@@ -48,8 +49,11 @@ export function runOps(event: EventInput, spec: MenuSpec, ops: MenuOp[], data: M
     if (op.op === "set_budget") {
       ev = { ...ev, budgetPerHead: Math.max(10, Math.round(op.perHead)) };
     } else if (op.op === "cheaper") {
-      const { ops: swaps } = resolveCheaper(ev, sp, data, op.amount, op.courseId);
-      sp = swaps.reduce((s, o) => applyOp(s, o, data), sp);
+      // Only dishes Swiggy chose change here; the organiser's own picks need their OK.
+      const mine = new Set(sp.courses.filter((c) => c.chosen).map((c) => c.id));
+      const { ops: cuts } = resolveCheaper(ev, sp, data, op.amount, op.courseId, true);
+      sp = cuts.reduce((s, o) => applyOp(s, o, data), sp);
+      sp = { ...sp, courses: sp.courses.map((c) => ({ ...c, chosen: mine.has(c.id) || undefined })) };
     } else if (op.op === "im_qty" || op.op === "im_replace" || op.op === "im_add") {
       // An Instamart change shouldn't quietly change the food: keep every dish as it is.
       for (const c of sp.courses) sp = lockCourse(ev, sp, data, c.id);

@@ -7,6 +7,7 @@ import {
   type CourseView,
   type Cuisine,
   type DietGroup,
+  type DishPick,
   type DrinkKind,
   type EventInput,
   type MenuItem,
@@ -32,7 +33,7 @@ import { COURSE_LABEL, CUISINE_LABEL } from "./classify";
  */
 
 /** Portion of a full serving each guest gets */
-const SHARE: Record<Course, number> = { soup: 1, starter: 1 / 3, main: 1, dessert: 1, drink: 1 };
+export const SHARE: Record<Course, number> = { soup: 1, starter: 1 / 3, main: 1, dessert: 1, drink: 1 };
 /** Courses where non-veg guests get their own dish */
 const SPLIT: Course[] = ["soup", "starter", "main"];
 const MAX_PRIMARY = 4;
@@ -51,6 +52,8 @@ interface Ctx {
   diet: Record<DietGroup, number>;
   headcount: number;
   budget: number;
+  /** Most restaurants allowed; lifted only to show picks that clash */
+  maxRestaurants?: number;
   /** Inside an option evaluation: skip the upgrade pass */
   inner?: boolean;
 }
@@ -64,6 +67,27 @@ function makeCtx(event: EventInput, spec: MenuSpec, data: MenuData): Ctx {
   };
   const headcount = event.diet.jain + event.diet.veg + event.diet.nonveg;
   return { event, spec, data, rmap: new Map(data.restaurants.map((r) => [r.id, r])), diet, headcount, budget: headcount * event.budgetPerHead };
+}
+
+const limit = (ctx: Ctx) => ctx.maxRestaurants ?? MAX_RESTAURANTS;
+const hasPicks = (cs?: CourseSpec) => Boolean(cs?.picks && Object.keys(cs.picks).length);
+
+/**
+ * Guests one dish of a course feeds. Dishes of the same course share the
+ * guests evenly, so two mains never mean two meals each.
+ */
+function guests(ctx: Ctx, cs: CourseSpec): Record<DietGroup, number> {
+  const peers = ctx.spec.courses.filter((c) => c.course === cs.course && c.source === "restaurant");
+  const out = { jain: 0, veg: 0, nonveg: 0 };
+  for (const g of GROUPS) {
+    if (peers.some((c) => c.skips?.includes(g))) continue;
+    const feeding = peers.filter((c) => !c.feeds || c.feeds.includes(g));
+    const list = feeding.length ? feeding : peers.slice(0, 1);
+    const k = list.findIndex((c) => c.id === cs.id);
+    if (k < 0) continue;
+    out[g] = Math.floor(ctx.diet[g] / list.length) + (k < ctx.diet[g] % list.length ? 1 : 0);
+  }
+  return out;
 }
 
 /* ---------- items ---------- */
@@ -92,16 +116,16 @@ function cuisineOk(cs: CourseSpec, i: MenuItem) {
   return !cs.allowed?.length || cs.allowed.includes(i.cuisine);
 }
 
-const jainOk = (i: MenuItem) => i.isVeg && i.jain !== "no";
+export const jainOk = (i: MenuItem) => i.isVeg && i.jain !== "no";
 
-function nonvegMatch(pref: MenuSpec["nonvegPref"], i: MenuItem) {
+export function nonvegMatch(pref: MenuSpec["nonvegPref"], i: MenuItem) {
   if (i.isVeg) return false;
   if (pref === "chicken") return /chicken|murgh/i.test(i.name);
   if (pref === "egg") return /\begg/i.test(i.name);
   return true;
 }
 
-const itemRating = (r: Restaurant, i: MenuItem) => i.rating ?? r.rating;
+export const itemRating = (r: Restaurant, i: MenuItem) => i.rating ?? r.rating;
 
 function rank(ctx: Ctx, r: Restaurant, items: MenuItem[], cs: CourseSpec) {
   const kw = cs.keyword?.toLowerCase().trim();
@@ -137,16 +161,17 @@ interface Assign {
   nonveg?: string;
 }
 
-function leadGroup(ctx: Ctx): DietGroup {
-  return ctx.diet.veg > 0 ? "veg" : ctx.diet.nonveg > 0 ? "nonveg" : "jain";
+function leadGroup(ctx: Ctx, cs: CourseSpec): DietGroup {
+  const n = guests(ctx, cs);
+  return n.veg > 0 ? "veg" : n.nonveg > 0 ? "nonveg" : "jain";
 }
 
 function candidates(ctx: Ctx, cs: CourseSpec): Assign[] {
-  const locked = deref(ctx, cs.picks?.veg ?? cs.picks?.nonveg);
+  const locked = deref(ctx, cs.picks?.veg) ?? deref(ctx, cs.picks?.nonveg) ?? deref(ctx, cs.picks?.jain);
   let primaries: Restaurant[];
   if (locked) primaries = [locked.r];
   else {
-    const lead = leadGroup(ctx);
+    const lead = leadGroup(ctx, cs);
     const all = ctx.data.restaurants
       .map((r) => ({ r, i: bestFor(ctx, r, cs, lead) }))
       .filter((x): x is { r: Restaurant; i: MenuItem } => x.i !== null);
@@ -172,7 +197,7 @@ function candidates(ctx: Ctx, cs: CourseSpec): Assign[] {
   for (const p of primaries) {
     out.push({ primary: p.id });
     // Main course: non-veg guests may be better served by a second restaurant.
-    if (cs.course === "main" && ctx.diet.nonveg > 0 && !cs.picks?.nonveg) {
+    if (cs.course === "main" && guests(ctx, cs).nonveg > 0 && !cs.picks?.nonveg) {
       const alt = ctx.data.restaurants
         .filter((r) => r.id !== p.id)
         .map((r) => ({ r, i: bestFor(ctx, r, cs, "nonveg") }))
@@ -193,10 +218,10 @@ function plain(l: Line): PlanLine {
   return out as PlanLine;
 }
 
-function labelFor(groups: DietGroup[], ctx: Ctx): string | undefined {
+function labelFor(groups: DietGroup[], ctx: Ctx, people: number): string | undefined {
   const present = GROUPS.filter((g) => ctx.diet[g] > 0);
   if (groups.length <= 1) return undefined;
-  if (present.every((g) => groups.includes(g))) return "Everyone";
+  if (people === ctx.headcount && present.every((g) => groups.includes(g))) return "Everyone";
   return GROUPS.filter((g) => groups.includes(g)).map((g) => GROUP_LABEL[g]).join(" + ");
 }
 
@@ -240,6 +265,15 @@ function mkLine(rid: string, i: MenuItem, group: DietGroup, people: number, cs: 
   };
 }
 
+/** Best veg dish for a course anywhere, when the picked restaurant has none. */
+function vegHelper(ctx: Ctx, cs: CourseSpec, used: Set<string>) {
+  const all = ctx.data.restaurants
+    .map((r) => ({ r, i: bestFor(ctx, r, { ...cs, cuisine: "any", allowed: undefined }, "veg") }))
+    .filter((x): x is { r: Restaurant; i: MenuItem } => x.i !== null)
+    .sort((a, b) => Number(used.has(b.r.id)) - Number(used.has(a.r.id)) || itemRating(b.r, b.i) - itemRating(a.r, a.i));
+  return all[0] ?? null;
+}
+
 /** Best Jain dish for a course anywhere, preferring restaurants already delivering. */
 function jainHelper(ctx: Ctx, cs: CourseSpec, used: Set<string>) {
   const find = (c: CourseSpec) =>
@@ -263,10 +297,13 @@ function jainHelper(ctx: Ctx, cs: CourseSpec, used: Set<string>) {
 function restaurantCourse(ctx: Ctx, cs: CourseSpec, a: Assign, used: Set<string>): CourseOut | null {
   const P = ctx.rmap.get(a.primary)!;
   const out: CourseOut = { cs, lines: [], drinks: [], notes: [] };
-  const { jain, veg, nonveg } = ctx.diet;
+  const { jain, veg, nonveg } = guests(ctx, cs);
   const name = COURSE_LABEL[cs.course].toLowerCase();
+  for (const g of cs.skips ?? []) if (ctx.diet[g] > 0) out.notes.push(`${GROUP_LABEL[g]} guests skip the ${name}, as you chose.`);
 
-  const vegPick = deref(ctx, cs.picks?.veg);
+  let vegPick = deref(ctx, cs.picks?.veg);
+  // Only non-veg or Jain dishes were picked here: find veg guests a dish elsewhere.
+  if (!vegPick && veg > 0 && hasPicks(cs) && !bestFor(ctx, P, cs, "veg")) vegPick = vegHelper(ctx, cs, used);
   const vegItem = vegPick?.i ?? (veg > 0 || !SPLIT.includes(cs.course) ? bestFor(ctx, P, cs, "veg") : null);
   if (veg > 0 && !vegItem) return null;
 
@@ -321,7 +358,7 @@ function restaurantCourse(ctx: Ctx, cs: CourseSpec, a: Assign, used: Set<string>
   if (vegItem && (veg > 0 || nvGetsVeg || jainShares)) {
     const groups: DietGroup[] = [...(veg > 0 ? ["veg" as const] : []), ...(nvGetsVeg ? ["nonveg" as const] : []), ...(jainShares ? ["jain" as const] : [])];
     const people = veg + (nvGetsVeg ? nonveg : 0) + (jainShares ? jain : 0);
-    out.lines.push(mkLine(vegRid, vegItem, "veg", people, cs, groups, labelFor(groups, ctx)));
+    out.lines.push(mkLine(vegRid, vegItem, "veg", people, cs, groups, labelFor(groups, ctx, people)));
     if (nvGetsVeg && cs.course === "main") out.notes.push(`Non-veg guests get the veg ${name}.`);
   }
   if (nonveg > 0 && nvItem && !nvGetsVeg) out.lines.push(mkLine(nvRid, nvItem, "nonveg", nonveg, cs, ["nonveg"]));
@@ -389,7 +426,7 @@ function instamartEdits(ctx: Ctx, planned: SuppliesLine[], withAdds: boolean): S
 function assemble(ctx: Ctx, courses: CourseOut[]): Solution | null {
   const byR = new Map<string, Line[]>();
   for (const c of courses) for (const l of c.lines) byR.set(l.rid, [...(byR.get(l.rid) ?? []), l]);
-  if (byR.size > MAX_RESTAURANTS) return null;
+  if (byR.size > limit(ctx)) return null;
   // Kitchens have a limit on meals per order.
   for (const [rid, ls] of byR) {
     const meals = ls.filter((l) => l.course === "main").reduce((s, l) => s + l.people, 0);
@@ -474,7 +511,7 @@ function search(ctx: Ctx): { best: Solution | null; empty: CourseSpec[] } {
     }
     for (const a of live[k].list) {
       const used = new Set([...chosen, a].flatMap((x) => [x.primary, x.nonveg].filter(Boolean) as string[]));
-      if (used.size > MAX_RESTAURANTS) continue;
+      if (used.size > limit(ctx)) continue;
       walk(k + 1, [...chosen, a]);
     }
   };
@@ -493,7 +530,9 @@ function toPlan(ctx: Ctx, sol: Solution, empty: CourseSpec[]): Plan {
     ]),
   );
   const out = new Map(sol.courses.map((c) => [c.cs.id, c]));
-  const courses: CourseView[] = ctx.spec.courses.map((cs) => {
+  // A dish whose guests are all gone (e.g. no more non-veg guests) isn't ordered or shown.
+  const shown = ctx.spec.courses.filter((cs) => cs.source === "instamart" || Object.values(guests(ctx, cs)).some((n) => n > 0));
+  const courses: CourseView[] = shown.map((cs) => {
     const c = out.get(cs.id);
     const lines = (c?.lines ?? []).map((l) => ({ ...plain(l), restaurantName: rname(l.rid) }));
     const drinks = c?.drinks ?? [];
@@ -507,15 +546,21 @@ function toPlan(ctx: Ctx, sol: Solution, empty: CourseSpec[]): Plan {
       drinks,
       cost: lines.reduce((s, l) => s + l.total, 0) + drinks.reduce((s, l) => s + l.total, 0),
       notes: c?.notes ?? (emptyNotes.has(cs.id) ? [emptyNotes.get(cs.id)!] : []),
-      locked: Boolean(cs.picks && Object.keys(cs.picks).length),
+      locked: hasPicks(cs),
     };
   });
   const orders = [...sol.orders].sort((a, b) => b.total - a.total);
   const notes: string[] = [];
   if (orders.length > 1) notes.push(`${orders.length} restaurants deliver separately${sol.supplies ? ", plus one Instamart order" : ""}.`);
-  const confirm = orders.flatMap((o) =>
-    o.lines.filter((l) => l.group === "jain" && l.jain === "inferred").map((l) => `${l.name} (${o.restaurantName})`),
-  );
+  for (const o of orders) {
+    const meals = o.lines.filter((l) => l.course === "main").reduce((s, l) => s + l.people, 0);
+    const max = ctx.rmap.get(o.restaurantId)!.maxMealsPerOrder;
+    if (meals > max) notes.push(`${o.restaurantName} usually takes up to ${max} meals an order; this one has ${meals}. Call ahead.`);
+  }
+  // Every dish Jain guests eat, including ones they share with veg guests.
+  const confirm = [
+    ...new Set(sol.courses.flatMap((c) => c.lines.filter((l) => l.merged.includes("jain") && l.jain === "inferred").map((l) => `${l.name} (${rname(l.rid)})`))),
+  ];
   return {
     id: "menu",
     label: "Your menu",
@@ -559,7 +604,7 @@ function solveCtx(ctx: Ctx): { sol: Solution | null; empty: CourseSpec[] } {
 }
 
 function leadRating(ctx: Ctx, c: CourseOut) {
-  const lead = leadGroup(ctx);
+  const lead = leadGroup(ctx, c.cs);
   const l = c.lines.find((x) => x.group === lead) ?? c.lines[0];
   if (!l) return 0;
   const r = ctx.rmap.get(l.rid)!;
@@ -575,6 +620,7 @@ function upgrade(ctx: Ctx, start: Solution): Solution {
       if (c.cs.source !== "restaurant") continue;
       const now = leadRating(ctx, c);
       const spec0 = ctx.spec.courses.find((x) => x.id === c.cs.id)!;
+      if (hasPicks(spec0)) continue;
       const kw = spec0.keyword?.toLowerCase().trim();
       // Upgrades keep what the organiser asked for: cuisine and named dish.
       const keeps = (ref: string) => {
@@ -602,7 +648,45 @@ function upgrade(ctx: Ctx, start: Solution): Solution {
 
 const ORDER = new Map(COURSES.map((c, i) => [c, i]));
 
-export function specFromPrefs(prefs: MenuPrefs, data: MenuData): MenuSpec {
+/**
+ * Who eats which picked dish. Jain guests always get a Jain dish. A regular
+ * dish picked next to its Jain version goes to the veg guests. Non-veg guests
+ * get the non-veg dishes, or share the veg ones when none was picked.
+ */
+export function assignPicks(picks: DishPick[], diet: Record<DietGroup, number>, data: MenuData): Record<DietGroup, string[]> {
+  const found = picks.flatMap((p) => {
+    const [rid, iid] = p.ref.split("::");
+    const item = data.restaurants.find((r) => r.id === rid)?.menu.find((i) => i.id === iid);
+    return item ? [{ p, item }] : [];
+  });
+  const jainDishes = found.filter((x) => jainOk(x.item));
+  const tagged = jainDishes.filter((x) => x.item.jain === "tagged");
+  const veg = found.filter((x) => x.item.isVeg);
+  const vegGets =
+    diet.jain > 0
+      ? veg.filter((x) => !jainOk(x.item) || !veg.some((y) => y.p.request === x.p.request && !jainOk(y.item)))
+      : veg;
+  const nonveg = found.filter((x) => !x.item.isVeg);
+  const refs = (list: typeof found) => list.map((x) => x.p.ref);
+  return { jain: refs(tagged.length ? tagged : jainDishes), veg: refs(vegGets), nonveg: refs(nonveg.length ? nonveg : vegGets) };
+}
+
+/** The menu item a dish word most likely means: closest name, in a wanted course if possible. */
+export function findDish(word: string, data: MenuData, wanted: Course[] = []): MenuItem | null {
+  const w = word.toLowerCase().trim();
+  if (!w) return null;
+  const hits = data.restaurants.flatMap((r) => r.menu).filter((i) => i.name.toLowerCase().includes(w));
+  return (
+    hits.sort(
+      (a, b) =>
+        Number(wanted.includes(b.course)) - Number(wanted.includes(a.course)) ||
+        Number(b.name.toLowerCase().startsWith(w)) - Number(a.name.toLowerCase().startsWith(w)) ||
+        a.name.length - b.name.length,
+    )[0] ?? null
+  );
+}
+
+export function specFromPrefs(prefs: MenuPrefs, data: MenuData, diet: Record<DietGroup, number>): MenuSpec {
   const courses: CourseSpec[] = [...new Set(prefs.courses)]
     .sort((a, b) => ORDER.get(a)! - ORDER.get(b)!)
     .map((course) => {
@@ -619,15 +703,42 @@ export function specFromPrefs(prefs: MenuPrefs, data: MenuData): MenuSpec {
       if (course === "drink") cs.drinkKinds = prefs.drinkKinds;
       return cs;
     });
-  // Dishes asked for by name become a preference on the course that serves them.
+  // Dishes ticked in the chat are locked in; several in one course share the guests.
+  const avoidRe = prefs.avoid.filter((w) => w.trim()).map((w) => new RegExp(`\\b${escapeRe(w.trim())}`, "i"));
+  const wanted = (prefs.picks ?? []).filter((p) => !avoidRe.some((re) => re.test(p.name)));
+  for (const course of [...new Set(wanted.map((p) => p.course))]) {
+    const at = courses.findIndex((c) => c.course === course);
+    if (at < 0 || (course === "drink" && prefs.drinksFrom === "instamart")) continue;
+    const by = assignPicks(wanted.filter((p) => p.course === course), diet, data);
+    const n = Math.max(by.jain.length, by.veg.length, by.nonveg.length);
+    if (!n) continue;
+    const skips = prefs.skips?.[course];
+    const specs = Array.from({ length: n }, (_, k): CourseSpec => {
+      const feeds = GROUPS.filter((g) => by[g][k]);
+      return {
+        id: k ? `${course}-${k + 1}` : course,
+        course,
+        cuisine: "any",
+        source: "restaurant",
+        picks: Object.fromEntries(feeds.map((g) => [g, by[g][k]])),
+        chosen: true,
+        feeds,
+        ...(skips?.length ? { skips } : {}),
+      };
+    });
+    courses.splice(at, 1, ...specs);
+  }
+  // Other dishes asked for by name become a preference on the course that serves them.
   for (const word of prefs.mustHave) {
     const w = word.toLowerCase().trim();
     if (!w) continue;
-    const hit = data.restaurants.flatMap((r) => r.menu).find((i) => i.name.toLowerCase().includes(w));
-    if (!hit) continue;
-    let cs = courses.find((c) => c.course === hit.course && c.source === "restaurant");
+    const hit = findDish(w, data, prefs.courses);
+    const course = prefs.dishAsks?.find((d) => d.word === w)?.course ?? hit?.course;
+    if (!hit || !course || courses.some((c) => c.course === course && c.chosen)) continue;
+    let cs = courses.find((c) => c.course === course && c.source === "restaurant" && !c.keyword);
     if (!cs) {
-      cs = { id: hit.course, course: hit.course, cuisine: "any", source: "restaurant" };
+      const same = courses.filter((c) => c.course === course).length;
+      cs = { id: same ? `${course}-${same + 1}` : course, course, cuisine: "any", source: "restaurant" };
       courses.push(cs);
       courses.sort((a, b) => ORDER.get(a.course)! - ORDER.get(b.course)!);
     }
@@ -660,6 +771,7 @@ export function applyOp(spec: MenuSpec, op: MenuOp, data: MenuData): MenuSpec {
     case "pick": {
       if (!cs) break;
       cs.picks = { ...op.picks };
+      cs.chosen = true;
       delete cs.qty;
       const lead = op.picks.veg ?? op.picks.nonveg ?? op.picks.jain;
       if (cs.source === "restaurant" && lead) {
@@ -692,6 +804,7 @@ export function applyOp(spec: MenuSpec, op: MenuOp, data: MenuData): MenuSpec {
         cs.cuisine = op.cuisine;
         delete cs.allowed;
         delete cs.picks;
+        delete cs.chosen;
         delete cs.keyword;
       }
       break;
@@ -701,6 +814,7 @@ export function applyOp(spec: MenuSpec, op: MenuOp, data: MenuData): MenuSpec {
         cs.cuisine = "any";
         delete cs.allowed;
         delete cs.picks;
+        delete cs.chosen;
       }
       break;
     case "set_qty":
@@ -710,6 +824,8 @@ export function applyOp(spec: MenuSpec, op: MenuOp, data: MenuData): MenuSpec {
       if (cs) {
         cs.source = op.source;
         delete cs.picks;
+        delete cs.chosen;
+        delete cs.feeds;
         delete cs.qty;
       }
       break;
@@ -741,6 +857,7 @@ export function applyOp(spec: MenuSpec, op: MenuOp, data: MenuData): MenuSpec {
     case "unlock":
       if (cs) {
         delete cs.picks;
+        delete cs.chosen;
         delete cs.qty;
       }
       break;
@@ -780,13 +897,20 @@ export function applyOp(spec: MenuSpec, op: MenuOp, data: MenuData): MenuSpec {
 export function solveMenu(event: EventInput, spec: MenuSpec, data: MenuData): MenuResult {
   const ctx = makeCtx(event, spec, data);
   const { sol, empty } = solveCtx(ctx);
+  if (!sol && spec.courses.some(hasPicks)) {
+    // The picks need too many restaurants. Keep them all and let the organiser decide.
+    const wide = { ...ctx, maxRestaurants: Infinity };
+    const all = solveCtx(wide);
+    if (all.sol && all.sol.restaurants > MAX_RESTAURANTS) return { ...finish(wide, all.sol, all.empty, false), conflict: conflict(ctx, all.sol) };
+  }
   if (!sol) {
-    // Locked choices clash (e.g. too many restaurants): drop the locks and try again.
+    // Nothing works with the locked dishes: drop the locks and try again.
     const unlocked = {
       ...spec,
       courses: spec.courses.map((c) => {
         const x = { ...c };
         delete x.picks;
+        delete x.chosen;
         delete x.qty;
         return x;
       }),
@@ -798,10 +922,43 @@ export function solveMenu(event: EventInput, spec: MenuSpec, data: MenuData): Me
   return finish(ctx, sol, empty);
 }
 
-function finish(ctx: Ctx, sol: Solution, empty: CourseSpec[]): MenuResult {
+/** Why the picks can't be ordered together, with single changes that fix it. */
+function conflict(strict: Ctx, sol: Solution): NonNullable<MenuResult["conflict"]> {
+  const fixes: Suggestion[] = [];
+  for (const c of sol.courses) {
+    if (c.cs.source !== "restaurant" || !c.lines.length) continue;
+    // Only options that bring the menu back within the limit get a price here.
+    const opts = optionsFor(strict, sol, c.cs.id, 60).filter((o) => !o.current);
+    const fits = opts.filter((o) => sol.total + o.delta <= strict.budget);
+    const best = [...(fits.length ? fits : opts)].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || a.delta - b.delta)[0];
+    if (best)
+      fixes.push({
+        label: `${COURSE_LABEL[c.cs.course]}: ${best.label} (${best.restaurantName}) instead of ${c.lines[0].name}`,
+        saves: -best.delta,
+        ops: [{ op: "pick", courseId: c.cs.id, picks: best.picks }],
+      });
+  }
+  fixes.sort((a, b) => b.saves - a.saves);
+  const locked = strict.spec.courses.filter(hasPicks);
+  return {
+    text: `Your dishes need ${sol.restaurants} restaurants, and one event can have at most ${MAX_RESTAURANTS}. Nothing has been replaced. Which one should change?`,
+    fixes: [
+      ...fixes.slice(0, 3),
+      { label: "Let Swiggy choose all the dishes again", saves: 0, ops: locked.map((c) => ({ op: "unlock" as const, courseId: c.id })) },
+    ],
+  };
+}
+
+/** Total for a menu with the cheapest dishes in every open course, or null if it can't be ordered. */
+export function menuTotal(event: EventInput, spec: MenuSpec, data: MenuData): number | null {
+  const ctx = makeCtx(event, { ...spec, priority: "value" }, data);
+  return search({ ...ctx, inner: true }).best?.total ?? null;
+}
+
+function finish(ctx: Ctx, sol: Solution, empty: CourseSpec[], suggest = true): MenuResult {
   const plan = toPlan(ctx, sol, empty);
   const over = Math.max(0, sol.total - ctx.budget);
-  return { plan, over, suggestions: over > 0 ? suggestions(ctx, sol, over) : [], spec: ctx.spec };
+  return { plan, over, suggestions: suggest && over > 0 ? suggestions(ctx, sol, over) : [], spec: ctx.spec };
 }
 
 /* ---------- alternatives and savings ---------- */
@@ -838,8 +995,11 @@ function optionsFor(ctx: Ctx, sol: Solution, courseId: string, limit = 12, cuisi
       });
     }
   } else {
-    const lead = leadGroup(ctx);
-    const currentLine = current?.lines.find((l) => l.group === lead);
+    const lead = leadGroup(ctx, cs);
+    const own = ctx.spec.courses.find((c) => c.id === courseId);
+    const mine = own?.chosen ? own.picks : undefined;
+    const people = guests(ctx, cs);
+    const currentLine = current?.lines.find((l) => l.merged.includes(lead));
     for (const r of ctx.data.restaurants) {
       const free = { ...cs, cuisine: "any" as const, allowed: undefined, keyword: undefined, picks: undefined };
       // Browsing one cuisine shows more of each restaurant's dishes.
@@ -867,7 +1027,10 @@ function optionsFor(ctx: Ctx, sol: Solution, courseId: string, limit = 12, cuisi
           continue;
         }
         const picks: CourseSpec["picks"] = { [lead]: itemRef(r, i) };
-        const nv = lead === "veg" && ctx.diet.nonveg > 0 && SPLIT.includes(cs.course) ? bestFor(ctx, r, { ...free, cuisine: i.cuisine }, "nonveg") : null;
+        // Changing one dish keeps what the organiser picked for the other guests.
+        if (mine?.jain && lead !== "jain") picks.jain = mine.jain === mine[lead] && jainOk(i) ? itemRef(r, i) : mine.jain;
+        if (mine?.nonveg && lead === "veg") picks.nonveg = mine.nonveg === mine.veg ? itemRef(r, i) : mine.nonveg;
+        const nv = !picks.nonveg && lead === "veg" && people.nonveg > 0 && SPLIT.includes(cs.course) ? bestFor(ctx, r, { ...free, cuisine: i.cuisine }, "nonveg") : null;
         if (nv) picks.nonveg = itemRef(r, nv);
         const spec = {
           ...locked,
@@ -907,7 +1070,11 @@ export function lockCourse(event: EventInput, spec: MenuSpec, data: MenuData, co
 export function courseOptions(event: EventInput, spec: MenuSpec, data: MenuData, courseId: string, cuisine?: Cuisine): CourseOption[] {
   const ctx = makeCtx(event, spec, data);
   const { sol } = solveCtx(ctx);
-  return sol ? optionsFor(ctx, sol, courseId, cuisine ? 40 : 24, cuisine) : [];
+  if (sol) return optionsFor(ctx, sol, courseId, cuisine ? 40 : 24, cuisine);
+  // Picks that clash: still offer every dish, so the organiser can sort it out.
+  const wide = { ...ctx, maxRestaurants: Infinity };
+  const all = solveCtx(wide).sol;
+  return all ? optionsFor(wide, all, courseId, cuisine ? 40 : 24, cuisine) : [];
 }
 
 type Move = Suggestion & { keeps: boolean };
@@ -916,10 +1083,12 @@ type Move = Suggestion & { keeps: boolean };
  * Money-saving changes for each course: the cheaper dish in the same
  * cuisine, the cheapest dish in any cuisine, and dropping optional courses.
  */
-function savings(ctx: Ctx, sol: Solution, every = false): Move[] {
+function savings(ctx: Ctx, sol: Solution, every = false, keepChosen = false): Move[] {
   const out: Move[] = [];
   for (const c of sol.courses) {
     const spec0 = ctx.spec.courses.find((x) => x.id === c.cs.id) ?? c.cs;
+    if (keepChosen && spec0.chosen) continue;
+    const instead = spec0.chosen && c.lines.length ? ` instead of ${c.lines[0].name}` : "";
     const cheaper = optionsFor(ctx, sol, c.cs.id, 60).filter((o) => !o.current && o.delta < 0);
     const sameCuisine = (o: CourseOption) => {
       const d = deref(ctx, o.id);
@@ -931,7 +1100,7 @@ function savings(ctx: Ctx, sol: Solution, every = false): Move[] {
     for (const best of every ? cheaper : [same, any !== same ? any : undefined]) {
       if (!best) continue;
       out.push({
-        label: `${COURSE_LABEL[c.cs.course]}: ${best.label}${best.restaurantName !== "Instamart" ? ` (${best.restaurantName})` : ""}`,
+        label: `${COURSE_LABEL[c.cs.course]}: ${best.label}${best.restaurantName !== "Instamart" ? ` (${best.restaurantName})` : ""}${instead}`,
         saves: -best.delta,
         ops: [{ op: "pick", courseId: c.cs.id, picks: best.picks }],
         keeps: sameCuisine(best),
@@ -962,6 +1131,7 @@ function cheaperOps(
   amount: number,
   courseId?: string,
   allowSkip = false,
+  keepChosen = false,
 ): { ops: MenuOp[]; saved: number; labels: string[] } {
   let spec = ctx.spec;
   let steps: { ops: MenuOp[]; label: string }[] = [];
@@ -981,7 +1151,7 @@ function cheaperOps(
       if (!sol) break;
       saved = start - sol.total;
       if (saved >= amount) break;
-      const moves = savings(c2, sol, true).filter(
+      const moves = savings(c2, sol, true, keepChosen).filter(
         (s) => kinds.includes(s.ops[0].op) && (!keepsOnly || s.keeps) && (!courseId || ("courseId" in s.ops[0] && s.ops[0].courseId === courseId)),
       );
       if (!moves.length) break;
@@ -1001,12 +1171,11 @@ function cheaperOps(
   return { ops: steps.flatMap((st) => st.ops), saved, labels: steps.map((st) => st.label) };
 }
 
-export function resolveCheaper(event: EventInput, spec: MenuSpec, data: MenuData, amount?: number, courseId?: string) {
+export function resolveCheaper(event: EventInput, spec: MenuSpec, data: MenuData, amount?: number, courseId?: string, keepChosen = false) {
   const ctx = makeCtx(event, spec, data);
   const { sol } = solveCtx(ctx);
   const target = amount ?? (sol ? Math.max(1, sol.total - ctx.budget) : 1);
-  const { ops, saved } = cheaperOps(ctx, target, courseId);
-  return { ops, saved };
+  return cheaperOps(ctx, target, courseId, false, keepChosen);
 }
 
 function suggestions(ctx: Ctx, sol: Solution, over: number): Suggestion[] {

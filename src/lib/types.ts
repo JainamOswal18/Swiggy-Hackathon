@@ -186,10 +186,49 @@ export interface MenuPrefs {
   priority: Priority;
   /** Dishes they asked for by name, e.g. "pav bhaji" */
   mustHave: string[];
+  /** The same dishes, with the course that serves them near the venue */
+  dishAsks?: { word: string; course: Course }[];
+  /** Dishes the organiser ticked in the chat */
+  picks?: DishPick[];
+  /** Guest groups the organiser chose not to serve in a course */
+  skips?: Partial<Record<Course, DietGroup[]>>;
   /** Words to keep off the menu, e.g. "mushroom" */
   avoid: string[];
   /** Allergy and other notes for the menu check */
   note: string;
+}
+
+/** A dish ticked in the chat */
+export interface DishPick {
+  course: Course;
+  /** "restaurantId::itemId" */
+  ref: string;
+  name: string;
+  /** What it was picked for: a dish word, a cuisine or "top" */
+  request: string;
+}
+
+/** A dish offered in the chat */
+export interface DishOption extends DishPick {
+  restaurantName: string;
+  rating: number;
+  isVeg: boolean;
+  jain: JainStatus;
+  /** Menu price of one unit, and how many people it feeds */
+  price: number;
+  serves: number;
+  /** Cost of this dish for one guest */
+  perHead: number;
+  /** Whole-event rupees over the budget if chosen; 0 when it fits */
+  over: number;
+}
+
+/** Guests that the ticked dishes don't feed, with a dish that would */
+export interface GuestGap {
+  group: DietGroup;
+  people: number;
+  text: string;
+  offer: DishOption | null;
 }
 
 /** One course of the menu as the organiser wants it; unset fields are chosen by the solver */
@@ -204,6 +243,12 @@ export interface CourseSpec {
   keyword?: string;
   /** Picks the organiser locked in: diet group → "restaurantId::itemId" (or product id for Instamart) */
   picks?: Partial<Record<DietGroup, string>>;
+  /** The organiser chose these dishes: never replace them without asking */
+  chosen?: boolean;
+  /** Diet groups this dish is for, when several share a course; unset = all */
+  feeds?: DietGroup[];
+  /** Diet groups the organiser chose not to serve in this course */
+  skips?: DietGroup[];
   /** Quantities the organiser set by hand */
   qty?: Partial<Record<DietGroup, number>>;
   drinkKinds?: DrinkKind[];
@@ -295,5 +340,7 @@ export interface MenuResult {
   plan: Plan;
   over: number;
   suggestions: Suggestion[];
+  /** The organiser's picks can't all be ordered together; they decide what changes */
+  conflict?: { text: string; fixes: Suggestion[] };
   spec: MenuSpec;
 }

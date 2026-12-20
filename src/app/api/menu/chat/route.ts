@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { chatEdit } from "@/lib/menu/ai";
 import { diff, loadMenuData, runOps, solve } from "@/lib/menu/server";
-import { courseOptions } from "@/lib/menu/solver";
-import type { EventInput, MenuSpec } from "@/lib/types";
+import { applyOp, courseOptions, resolveCheaper } from "@/lib/menu/solver";
+import type { EventInput, MenuSpec, Suggestion } from "@/lib/types";
 
 export const maxDuration = 60;
 
@@ -38,6 +38,22 @@ export async function POST(req: Request) {
   const reloaded = spec2.avoid.length !== spec.avoid.length ? await loadMenuData(spec2.note, spec2.avoid) : loaded;
   const after = solve(ev2, spec2, reloaded.data);
   const changes = diff(before.plan, after.plan);
+  // Not enough saved without touching the organiser's own dishes: ask before replacing any.
+  let ask: Suggestion | undefined;
+  const cut = ai.ops.find((o) => o.op === "cheaper");
+  if (cut?.op === "cheaper" && spec2.courses.some((c) => c.chosen)) {
+    const saved = before.plan.total - after.plan.total;
+    const want = Number.isFinite(asked) && asked > 0 ? asked : (cut.amount ?? Math.max(1, before.over));
+    if (saved < want) {
+      const more = resolveCheaper(ev2, spec2, reloaded.data, want - saved, cut.courseId);
+      const replaced = solve(ev2, more.ops.reduce((s, o) => applyOp(s, o, reloaded.data), spec2), reloaded.data);
+      const saves = after.plan.total - replaced.plan.total;
+      if (more.ops.length && saves > 0) {
+        ask = { label: more.ops.length > 1 ? `Yes, make ${more.ops.length} changes` : "Yes, change it", saves, ops: more.ops, details: more.labels };
+        ai.reply = `${changes.length ? "I've changed the dishes you left to Swiggy. Saving more" : "Saving that"} means replacing something you picked. Is this OK?`;
+      } else if (!changes.length) ai.reply = "I couldn't find a cheaper option without dropping a course.";
+    }
+  }
   const delta = after.plan.total - before.plan.total;
   const money = ai.ops.length
     ? `Total ${inr(after.plan.total)}${delta ? ` (${delta > 0 ? "+" : "−"}${inr(Math.abs(delta))})` : ""}, ${
@@ -45,5 +61,5 @@ export async function POST(req: Request) {
       }.`
     : "";
   const tip = ai.ops.length && after.over > 0 && after.suggestions[0] ? ` To fit, try “${after.suggestions[0].label}” (−${inr(after.suggestions[0].saves)}).` : "";
-  return NextResponse.json({ reply: ai.reply, money: money + tip, changes, result: after, event: ev2, source: ai.source, applied: ai.ops.length });
+  return NextResponse.json({ reply: ai.reply, money: money + tip, changes, result: after, event: ev2, source: ai.source, applied: ai.ops.length, ask });
 }

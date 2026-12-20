@@ -1,4 +1,4 @@
-import { COURSES, CUISINES, type Course, type Cuisine, type DrinkKind, type EventInput, type MenuPrefs } from "../types";
+import { COURSES, CUISINES, type Course, type Cuisine, type DietGroup, type DishPick, type DrinkKind, type EventInput, type MenuPrefs } from "../types";
 import { COURSE_LABEL, CUISINE_LABEL } from "./classify";
 
 /**
@@ -28,6 +28,8 @@ export interface Question {
   text: string;
   multi: boolean;
   chips: Chip[];
+  /** Show dishes to pick from for this course instead of chips */
+  dishes?: Course;
   placeholder?: string;
 }
 
@@ -61,6 +63,7 @@ const SPREADS: Record<string, Course[]> = {
 
 const DRINK_LABEL: Record<DrinkKind, string> = { juice: "Juices", soft: "Soft drinks", buttermilk: "Buttermilk", coffee: "Cold coffee" };
 const CUISINE_COURSES: Course[] = ["soup", "starter", "main"];
+const DISH_COURSES: Course[] = [...CUISINE_COURSES, "dessert"];
 
 const has = (s: IntakeState, id: string) => s.answered.includes(id);
 
@@ -71,8 +74,26 @@ function cuisinesFor(s: IntakeState, course: Course, cat: Catalog | null): Cuisi
   return chosen.filter((c) => offered.includes(c));
 }
 
+const asksFor = (s: IntakeState, course: Course) => (s.prefs.dishAsks ?? []).filter((d) => d.course === course).map((d) => d.word);
+
+function dishQuestion(s: IntakeState, ev: EventInput, course: Course): Question {
+  const words = asksFor(s, course);
+  return {
+    id: `dishes_${course}`,
+    text: words.length
+      ? `Here's the ${words.join(" and ")} near the venue, for a budget of ₹${ev.budgetPerHead} a head. Tick what you want.`
+      : `${COURSE_LABEL[course]}: dishes near the venue for a budget of ₹${ev.budgetPerHead} a head. Tick what you want.`,
+    multi: true,
+    chips: [],
+    dishes: course,
+    placeholder: "Or name a dish, e.g. “pav bhaji”",
+  };
+}
+
 export function nextQuestion(s: IntakeState, ev: EventInput, cat: Catalog | null): Question | null {
   const p = s.prefs;
+  // They named a dish: show the options right away.
+  for (const course of DISH_COURSES) if (asksFor(s, course).length && !has(s, `dishes_${course}`)) return dishQuestion(s, ev, course);
   if (!has(s, "spread")) {
     return {
       id: "spread",
@@ -96,7 +117,8 @@ export function nextQuestion(s: IntakeState, ev: EventInput, cat: Catalog | null
       chips: COURSES.map((c) => ({ value: c, label: COURSE_LABEL[c] })),
     };
   }
-  const needsCuisine = p.courses.some((c) => CUISINE_COURSES.includes(c));
+  const listed = (c: Course) => has(s, `dishes_${c}`);
+  const needsCuisine = p.courses.some((c) => CUISINE_COURSES.includes(c) && !listed(c));
   if (needsCuisine && !has(s, "cuisines")) {
     return {
       id: "cuisines",
@@ -105,9 +127,9 @@ export function nextQuestion(s: IntakeState, ev: EventInput, cat: Catalog | null
       chips: [...CUISINES.map((c) => ({ value: c, label: CUISINE_LABEL[c] })), { value: "any", label: "No preference" }],
     };
   }
-  // Follow-ups per course: which cuisine goes where, or a warning if none fits.
+  // A warning when none of their cuisines is served nearby for a course.
   for (const course of CUISINE_COURSES) {
-    if (!p.courses.includes(course) || has(s, `cuisine_${course}`) || p.courseCuisine[course]) continue;
+    if (!p.courses.includes(course) || listed(course) || has(s, `cuisine_${course}`) || p.courseCuisine[course]) continue;
     const fits = cuisinesFor(s, course, cat);
     const name = COURSE_LABEL[course].toLowerCase();
     if (fits.length === 0 && p.cuisines.length) {
@@ -117,14 +139,6 @@ export function nextQuestion(s: IntakeState, ev: EventInput, cat: Catalog | null
         text: `None of the ${p.cuisines.map((c) => CUISINE_LABEL[c]).join(" or ")} places near the venue serve ${name}. What should we do?`,
         multi: false,
         chips: [...offered.map((c) => ({ value: c, label: `${CUISINE_LABEL[c]} ${name}` })), { value: "skip", label: `Skip the ${name}` }],
-      };
-    }
-    if (fits.length >= 2 && p.cuisines.length >= 2) {
-      return {
-        id: `cuisine_${course}`,
-        text: `For the ${name}: which cuisine?`,
-        multi: false,
-        chips: [...fits.map((c) => ({ value: c, label: CUISINE_LABEL[c] })), { value: "any", label: "Any of these" }],
       };
     }
   }
@@ -148,7 +162,8 @@ export function nextQuestion(s: IntakeState, ev: EventInput, cat: Catalog | null
       chips: kinds.map((k) => ({ value: k, label: DRINK_LABEL[k] })),
     };
   }
-  if (ev.diet.jain > 0 && !has(s, "jain")) {
+  const unlisted = p.courses.filter((c) => DISH_COURSES.includes(c) && !listed(c));
+  if (ev.diet.jain > 0 && !has(s, "jain") && (unlisted.length > 0 || p.courses.every((c) => c === "drink"))) {
     return {
       id: "jain",
       text: `${ev.diet.jain} guests eat Jain food. Should every course have a Jain option?`,
@@ -159,7 +174,7 @@ export function nextQuestion(s: IntakeState, ev: EventInput, cat: Catalog | null
       ],
     };
   }
-  if (ev.diet.nonveg > 0 && p.courses.some((c) => CUISINE_COURSES.includes(c)) && !has(s, "nonveg")) {
+  if (ev.diet.nonveg > 0 && unlisted.some((c) => CUISINE_COURSES.includes(c)) && !has(s, "nonveg")) {
     return {
       id: "nonveg",
       text: `What should the ${ev.diet.nonveg} non-veg guests get?`,
@@ -172,10 +187,14 @@ export function nextQuestion(s: IntakeState, ev: EventInput, cat: Catalog | null
       ],
     };
   }
+  // Then real dishes, course by course.
+  if (unlisted.length) return dishQuestion(s, ev, COURSES.find((c) => unlisted.includes(c))!);
   if (!has(s, "priority")) {
     return {
       id: "priority",
-      text: `Budget is ₹${ev.budgetPerHead} a head. What matters most?`,
+      text: p.picks?.length
+        ? `Budget is ₹${ev.budgetPerHead} a head. For anything you haven't picked, what matters most?`
+        : `Budget is ₹${ev.budgetPerHead} a head. What matters most?`,
       multi: false,
       chips: [
         { value: "rated", label: "Best taste", hint: "top-rated dishes that fit" },
@@ -248,6 +267,27 @@ export function applyAnswer(s: IntakeState, qid: string, values: string[]): Inta
   return next;
 }
 
+/** The dishes ticked for a course (none = Swiggy chooses). */
+export function applyDishes(s: IntakeState, course: Course, picks: DishPick[], skips: DietGroup[]): IntakeState {
+  const prefs = structuredClone(s.prefs);
+  prefs.picks = [...(prefs.picks ?? []).filter((x) => x.course !== course), ...picks];
+  prefs.skips = { ...prefs.skips, [course]: skips };
+  if (!prefs.courses.includes(course)) prefs.courses = COURSES.filter((c) => c === course || prefs.courses.includes(c));
+  return { prefs, answered: [...new Set([...s.answered, `dishes_${course}`])] };
+}
+
+/** New dishes named in a message: list them, even if the course was already settled. */
+export function askDishes(s: IntakeState, asks: { word: string; course: Course }[]): IntakeState {
+  const prefs = structuredClone(s.prefs);
+  const courses = [...new Set(asks.map((a) => a.course))];
+  // Words already dealt with for these courses go; what was picked stays picked.
+  const settled = courses.filter((c) => has(s, `dishes_${c}`));
+  prefs.dishAsks = [...(prefs.dishAsks ?? []).filter((d) => !settled.includes(d.course) && !asks.some((a) => a.word === d.word)), ...asks];
+  prefs.mustHave = [...new Set([...prefs.mustHave, ...asks.map((a) => a.word)])];
+  prefs.courses = COURSES.filter((c) => prefs.courses.includes(c) || courses.includes(c));
+  return { prefs, answered: s.answered.filter((id) => !courses.some((c) => id === `dishes_${c}`)) };
+}
+
 /** Fields a typed answer changed → the questions it answered. */
 export function answeredBy(patch: Partial<MenuPrefs>): string[] {
   const ids: string[] = [];
@@ -289,7 +329,8 @@ export function summarise(p: MenuPrefs): string {
   ];
   if (p.cuisines.length) parts.push(p.cuisines.map((c) => CUISINE_LABEL[c]).join(" / "));
   if (p.courses.includes("drink")) parts.push(`drinks from ${p.drinksFrom === "instamart" ? "Instamart" : "restaurants"}`);
-  if (p.mustHave.length) parts.push(`must have ${p.mustHave.join(", ")}`);
+  if (p.picks?.length) parts.push(p.picks.map((x) => x.name).join(", "));
+  else if (p.mustHave.length) parts.push(`must have ${p.mustHave.join(", ")}`);
   if (p.avoid.length) parts.push(`no ${p.avoid.join(", ")}`);
   return parts.filter(Boolean).join(" · ");
 }

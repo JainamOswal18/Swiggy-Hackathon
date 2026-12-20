@@ -1,7 +1,7 @@
 "use client";
 
 import type { IntakeState } from "./menu/intake";
-import type { EventInput, MenuResult, MenuSpec, Plan } from "./types";
+import type { EventInput, MenuResult, MenuSpec, Plan, Suggestion } from "./types";
 
 const EVENT_KEY = "sfc:event";
 const PLAN_KEY = "sfc:plan";
@@ -63,6 +63,8 @@ export interface ChatMessage {
   /** Changes made, shown under a bot reply */
   changes?: string[];
   money?: string;
+  /** Needs a yes first: it would replace dishes the organiser picked */
+  ask?: Suggestion;
 }
 
 /** The intake chat, so going back to it doesn't start over */

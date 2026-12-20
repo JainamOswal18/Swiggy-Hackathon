@@ -22,6 +22,7 @@ import {
   type Plan,
   type Priority,
   type Product,
+  type Suggestion,
   type SuppliesLine,
 } from "@/lib/types";
 
@@ -137,7 +138,7 @@ export default function MenuBuilder() {
   const plan = res.plan;
   const courses = plan.courses ?? [];
   const pending = plan.confirm.filter((c) => !confirmed[c]);
-  const canOrder = !loading && res.over <= 0 && pending.length === 0 && plan.orders.length + (plan.supplies ? 1 : 0) > 0;
+  const canOrder = !loading && !res.conflict && res.over <= 0 && pending.length === 0 && plan.orders.length + (plan.supplies ? 1 : 0) > 0;
 
   const setHeadcount = (n: number) => {
     const fixed = ev.diet.jain + ev.diet.nonveg;
@@ -185,6 +186,30 @@ export default function MenuBuilder() {
         <Budget plan={plan} over={res.over} loading={loading} />
 
         {error && <div className="mx-3 mt-3 rounded-2xl bg-warn-soft p-3 text-[13px] text-warn">{error}</div>}
+
+        {res.conflict && (
+          <section className="mx-3 mt-3 rounded-3xl bg-warn-soft p-4 ring-1 ring-warn/30">
+            <div className="text-[13px] font-extrabold text-warn">{res.conflict.text}</div>
+            <div className="mt-2 space-y-2">
+              {res.conflict.fixes.map((s) => (
+                <button
+                  key={s.label}
+                  disabled={loading}
+                  onClick={() => run(s.ops)}
+                  className="flex w-full items-center justify-between gap-2 rounded-2xl bg-white p-3 text-left ring-1 ring-line disabled:opacity-50"
+                >
+                  <span className="text-[13px] font-bold">{s.label}</span>
+                  {s.saves !== 0 && (
+                    <span className={`shrink-0 text-[12px] font-extrabold ${s.saves > 0 ? "text-veg" : "text-warn"}`}>
+                      {s.saves > 0 ? "−" : "+"}
+                      {inr(Math.abs(s.saves))}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         {res.over > 0 && res.suggestions.length > 0 && (
           <section className="mx-3 mt-3 rounded-3xl bg-warn-soft p-4 ring-1 ring-warn/30">
@@ -299,7 +324,9 @@ export default function MenuBuilder() {
             <span className="text-[15px] font-extrabold">{inr(plan.total)}</span>
           </span>
           <span className="text-[15px] font-extrabold">
-            {res.over > 0
+            {res.conflict
+              ? "Choose what to change"
+              : res.over > 0
               ? `${inr(res.over)} over budget`
               : pending.length > 0
                 ? `Confirm ${pending.length} Jain item${pending.length > 1 ? "s" : ""}`
@@ -347,6 +374,7 @@ export default function MenuBuilder() {
           res={res}
           chat={chat}
           setChat={setChat}
+          run={run}
           onResult={(r, e) => {
             setRes(r);
             if (e.budgetPerHead !== ev.budgetPerHead) setEvent(e, false);
@@ -489,7 +517,7 @@ function CourseCard({
       )}
       <div className="flex items-center gap-2 border-t border-line px-3 py-2">
         <button disabled={busy} onClick={onSwap} className="rounded-full bg-brand-soft px-3 py-1.5 text-[12px] font-extrabold text-brand">
-          ⇄ Change item
+          ⇄ Change order
         </button>
         {c.course === "drink" && (
           <button
@@ -668,7 +696,7 @@ function AddCourseSheet({ have, onClose, onAdd }: { have: Course[]; onClose: () 
           >
             <div className="text-2xl">{COURSE_EMOJI[c]}</div>
             <div className="mt-1 text-[12px] font-bold">{COURSE_LABEL[c]}</div>
-            {have.includes(c) && <div className="text-[10px] text-ink-3">add another</div>}
+            {have.includes(c) && <div className="text-[10px] text-ink-3">shares the guests</div>}
           </button>
         ))}
       </div>
@@ -715,6 +743,7 @@ function ChatSheet({
   res,
   chat,
   setChat,
+  run,
   onResult,
   onClose,
 }: {
@@ -722,6 +751,7 @@ function ChatSheet({
   res: MenuResult;
   chat: ChatMessage[];
   setChat: (f: (c: ChatMessage[]) => ChatMessage[]) => void;
+  run: (ops: MenuOp[]) => Promise<string[] | null>;
   onResult: (r: MenuResult, e: EventInput) => void;
   onClose: () => void;
 }) {
@@ -743,13 +773,23 @@ function ChatSheet({
       const r = await fetch("/api/menu/chat", { method: "POST", body: JSON.stringify({ event: ev, spec: res.spec, message: t, history }) });
       const data = await r.json();
       if (!r.ok) throw new Error(data.error);
-      setChat((c) => [...c, { role: "bot", text: data.reply, changes: data.changes, money: data.money }]);
+      setChat((c) => [...c, { role: "bot", text: data.reply, changes: data.changes, money: data.money, ask: data.ask }]);
       if (data.applied) onResult(data.result, data.event);
     } catch {
-      setChat((c) => [...c, { role: "bot", text: "Sorry, something went wrong. Try again, or use Change item on the menu." }]);
+      setChat((c) => [...c, { role: "bot", text: "Sorry, something went wrong. Try again, or use Change order on the menu." }]);
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Answer to "OK to replace a dish you picked?" */
+  async function answer(ask: Suggestion, yes: boolean) {
+    setChat((c) => [...c.map((m) => (m.ask === ask ? { ...m, ask: undefined } : m)), { role: "me", text: yes ? "Yes, go ahead" : "Keep my dishes" }]);
+    if (!yes) return setChat((c) => [...c, { role: "bot", text: "Kept them as they are." }]);
+    setBusy(true);
+    const changes = await run(ask.ops);
+    setChat((c) => [...c, changes ? { role: "bot", text: "Done.", changes } : { role: "bot", text: "Sorry, that didn't work. Nothing was changed." }]);
+    setBusy(false);
   }
 
   return (
@@ -764,7 +804,26 @@ function ChatSheet({
           />
         )}
         {chat.map((m, i) => (
-          <Bubble key={i} m={m} />
+          <div key={i}>
+            <Bubble m={m} />
+            {m.ask && i === chat.length - 1 && !busy && (
+              <div className="mt-2 space-y-2 pl-9">
+                <ul className="space-y-0.5 text-[12px] text-ink-2">
+                  {m.ask.details?.map((d) => (
+                    <li key={d}>• {d}</li>
+                  ))}
+                </ul>
+                <div className="flex flex-wrap gap-2">
+                  <button onClick={() => answer(m.ask!, true)} className="rounded-full bg-brand px-3.5 py-2 text-[12px] font-extrabold text-white">
+                    {m.ask.label} (−{inr(m.ask.saves)})
+                  </button>
+                  <button onClick={() => answer(m.ask!, false)} className="rounded-full bg-[#f2f2f7] px-3.5 py-2 text-[12px] font-bold text-ink-2">
+                    Keep my dishes
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         ))}
         {busy && <Typing label="Updating the menu…" />}
         <div ref={endRef} />
@@ -821,7 +880,7 @@ function InstamartRow({ line, busy, run, onChange }: { line: SuppliesLine; busy:
         </div>
         <div className="mt-1 flex gap-3 text-[11px] font-extrabold">
           <button disabled={busy} onClick={onChange} className="text-brand">
-            Change item
+            Change order
           </button>
           <button disabled={busy} onClick={() => run([{ op: "im_qty", productId: line.productId, qty: 0 }])} className="text-ink-3">
             Remove

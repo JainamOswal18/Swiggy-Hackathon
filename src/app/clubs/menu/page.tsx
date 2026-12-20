@@ -3,17 +3,18 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bubble, Typing } from "@/components/chat";
+import { DishList } from "@/components/dish-list";
 import { inr, Screen, TopBar } from "@/components/ui";
 import Link from "next/link";
 import { DEFAULT_EVENT, loadEvent, loadIntake, loadMenu, saveIntake, saveMenu, type ChatMessage } from "@/lib/event-store";
-import { applyAnswer, newIntake, nextQuestion, summarise, type Catalog, type Chip, type IntakeState } from "@/lib/menu/intake";
-import type { EventInput } from "@/lib/types";
+import { applyAnswer, applyDishes, newIntake, nextQuestion, summarise, type Catalog, type Chip, type IntakeState } from "@/lib/menu/intake";
+import type { DietGroup, DishPick, EventInput } from "@/lib/types";
 
 /**
  * "What should we serve?": questions one at a time, with tap-to-answer
  * chips and a text box. Typed answers go through Gemini and can answer
  * several questions at once; follow-ups depend on what restaurants near
- * the venue actually serve.
+ * the venue actually serve. Food answers show real dishes to tick.
  */
 export default function MenuIntake() {
   const router = useRouter();
@@ -64,6 +65,8 @@ export default function MenuIntake() {
       .then((d) => setCat(d.catalog ?? null))
       .catch(() => setCat(null))
       .finally(() => setCatLoaded(true));
+    // Have the menus reviewed by the time the first dish list opens.
+    fetch("/api/menu/catalog", { method: "POST", body: JSON.stringify({ note: saved?.state.prefs.note ?? e.note }) }).catch(() => {});
   }, []);
 
   const q = ev && catLoaded ? nextQuestion(state, ev, cat) : null;
@@ -139,6 +142,14 @@ export default function MenuIntake() {
     setAnsweredNow(true);
   }
 
+  function addDishes(picks: DishPick[], skips: DietGroup[]) {
+    const course = q?.dishes;
+    if (!course) return;
+    setMessages((m) => [...m, { role: "me", text: picks.length ? picks.map((p) => p.name).join(", ") : "Let Swiggy choose" }]);
+    setState((s) => applyDishes(s, course, picks, skips));
+    setAnsweredNow(true);
+  }
+
   async function send(raw: string) {
     const t = raw.trim();
     if (!t || !ev || busy) return;
@@ -187,7 +198,8 @@ export default function MenuIntake() {
           )}
         </div>
 
-        {q && !busy && !building && (
+        {q?.dishes && !busy && !building && <DishList key={q.dishes} ev={ev} prefs={state.prefs} course={q.dishes} onDone={addDishes} />}
+        {q && !q.dishes && !busy && !building && (
           <div className="mt-3 flex flex-wrap gap-2 pl-9">
             {q.chips.map((c) => {
               const on = picked.includes(c.value);
