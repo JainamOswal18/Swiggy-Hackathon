@@ -21,7 +21,7 @@ export function Sheet({ title, onClose, children, tall = false }: { title: strin
             ✕
           </button>
         </div>
-        <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-4 pb-5">{children}</div>
+        <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-1">{children}</div>
       </div>
     </div>
   );
