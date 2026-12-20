@@ -89,6 +89,7 @@ export interface EventInput {
 export interface PlanLine {
   itemId: string;
   name: string;
+  imageUrl?: string;
   group: DietGroup;
   /** Shown instead of the group name when several groups share the line */
   groupLabel?: string;
@@ -211,6 +212,7 @@ export interface DishPick {
 /** A dish offered in the chat */
 export interface DishOption extends DishPick {
   restaurantName: string;
+  imageUrl?: string;
   rating: number;
   isVeg: boolean;
   jain: JainStatus;
@@ -300,6 +302,7 @@ export interface CourseOption {
   label: string;
   cuisine?: Cuisine;
   restaurantName: string;
+  imageUrl?: string;
   detail: string;
   perHead: number;
   delta: number;

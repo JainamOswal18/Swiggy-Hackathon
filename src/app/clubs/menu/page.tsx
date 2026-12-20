@@ -145,7 +145,7 @@ export default function MenuIntake() {
   function addDishes(picks: DishPick[], skips: DietGroup[]) {
     const course = q?.dishes;
     if (!course) return;
-    setMessages((m) => [...m, { role: "me", text: picks.length ? picks.map((p) => p.name).join(", ") : "Let Swiggy choose" }]);
+    setMessages((m) => [...m, { role: "me", text: picks.length ? picks.map((p) => p.name).join(", ") : "Continue without picking" }]);
     setState((s) => applyDishes(s, course, picks, skips));
     setAnsweredNow(true);
   }

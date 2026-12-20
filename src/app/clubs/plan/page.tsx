@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Bubble, Typing } from "@/components/chat";
 import { Stepper } from "@/components/stepper";
 import { Sheet } from "@/components/sheet";
-import { DietMark, DishTile, inr, Screen, StarBadge, TopBar } from "@/components/ui";
+import { DietMark, DishPhoto, DishTile, inr, Screen, StarBadge, TopBar } from "@/components/ui";
 import { DEFAULT_EVENT, loadEvent, loadMenu, saveEvent, saveMenu, savePlan, type ChatMessage } from "@/lib/event-store";
 import { COURSE_EMOJI, COURSE_LABEL, CUISINE_LABEL } from "@/lib/menu/classify";
 import {
@@ -470,6 +470,7 @@ function CourseCard({
         <ul className="divide-y divide-line px-3">
           {c.lines.map((l) => (
             <li key={l.itemId + l.group} className="flex items-start gap-2 py-2.5">
+              <DishPhoto src={l.imageUrl} className="h-11 w-11" />
               <span className="mt-1">
                 <DietMark veg={l.isVeg} />
               </span>
@@ -526,15 +527,6 @@ function CourseCard({
             className="rounded-full bg-[#f2f2f7] px-3 py-1.5 text-[12px] font-bold text-ink-2"
           >
             {c.source === "instamart" ? "From a restaurant" : "From Instamart"}
-          </button>
-        )}
-        {c.locked && (
-          <button
-            disabled={busy}
-            onClick={() => run([{ op: "unlock", courseId: c.id }])}
-            className="rounded-full bg-[#f2f2f7] px-3 py-1.5 text-[12px] font-bold text-ink-2"
-          >
-            Let Swiggy choose
           </button>
         )}
         <button
@@ -652,6 +644,7 @@ function SwapSheet({
             onClick={() => onPick([{ op: "pick", courseId: course.id, picks: o.picks }])}
             className="flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left ring-1 ring-line active:bg-brand-soft"
           >
+            <DishPhoto src={o.imageUrl} />
             <div className="min-w-0 flex-1">
               <div className="text-[13px] font-bold leading-snug">{o.label}</div>
               <div className="mt-0.5 flex items-center gap-1 text-[11px] text-ink-3">

@@ -71,7 +71,7 @@ export function shortlist(event: EventInput, prefs: MenuPrefs, course: Course, d
     if (t === null) return null; // would need one restaurant too many
     return {
       ...pick,
-      restaurantName: r.name,
+      restaurantName: r.name, imageUrl: i.imageUrl,
       rating: itemRating(r, i),
       isVeg: i.isVeg,
       jain: i.jain,
@@ -212,7 +212,7 @@ export function guestGaps(event: EventInput, prefs: MenuPrefs, course: Course, p
       if (t === null) continue;
       const o: DishOption = {
         ...pick,
-        restaurantName: r.name,
+        restaurantName: r.name, imageUrl: i.imageUrl,
         rating: itemRating(r, i),
         isVeg: i.isVeg,
         jain: i.jain,

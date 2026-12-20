@@ -1,4 +1,5 @@
 import type { Product, Restaurant } from "../types";
+import { DISH_PHOTO } from "./dish-photos";
 
 /**
  * Sample data used until the Swiggy Food and Instamart MCP servers are
@@ -34,6 +35,10 @@ export const RESTAURANTS: Restaurant[] = [
       { id: "sj-paneer-tikka", name: "Jain paneer tikka (6 pcs)", price: 120, isVeg: true, jain: "tagged", nong: true, description: "Tandoori paneer and capsicum, no onion or garlic.", serves: 1, rating: 4.5, course: "starter", cuisine: "north" },
       { id: "sj-shrikhand", name: "Kesar shrikhand cup", price: 45, isVeg: true, jain: "tagged", nong: true, description: "Saffron hung-curd dessert.", serves: 1, rating: 4.6, course: "dessert", cuisine: "north" },
       { id: "sj-chaas", name: "Jain masala chaas", price: 30, isVeg: true, jain: "tagged", nong: true, description: "Spiced buttermilk with roasted cumin.", serves: 1, rating: 4.4, course: "drink", cuisine: "north" },
+      { id: "sj-guj-thali", name: "Jain Gujarati thali", price: 125, isVeg: true, jain: "tagged", nong: true, description: "Rotli, kadhi, two shaak, dal, rice and farsan. No onion, garlic or root vegetables.", serves: 1, rating: 4.7, course: "main", cuisine: "north" },
+      { id: "sj-cheese-pavbhaji", name: "Jain cheese pav bhaji", price: 105, isVeg: true, jain: "tagged", nong: true, description: "Raw-banana bhaji topped with cheese, butter pav.", serves: 1, rating: 4.6, course: "main", cuisine: "street" },
+      { id: "sj-samosa", name: "Jain samosa (2 pcs)", price: 35, isVeg: true, jain: "tagged", nong: true, description: "Green pea and paneer filling. No onion, garlic or potato.", serves: 1, rating: 4.3, course: "starter", cuisine: "street" },
+      { id: "sj-jamun", name: "Jain gulab jamun (2 pcs)", price: 35, isVeg: true, jain: "tagged", nong: true, description: "Warm, in cardamom syrup.", serves: 1, rating: 4.5, course: "dessert", cuisine: "north" },
     ],
   },
   {
@@ -67,6 +72,9 @@ export const RESTAURANTS: Restaurant[] = [
       { id: "pd-jamun", name: "Gulab jamun (2 pcs)", price: 40, isVeg: true, jain: "no", nong: false, description: "Warm, in sugar syrup.", serves: 1, rating: 4.4, course: "dessert", cuisine: "north" },
       { id: "pd-phirni", name: "Kesar phirni", price: 60, isVeg: true, jain: "no", nong: false, description: "Ground-rice pudding with saffron.", serves: 1, rating: 4.5, course: "dessert", cuisine: "north" },
       { id: "pd-lassi", name: "Sweet lassi", price: 60, isVeg: true, jain: "no", nong: false, description: "Thick Punjabi lassi.", serves: 1, rating: 4.5, course: "drink", cuisine: "north" },
+      { id: "pd-thali", name: "Punjabi veg thali", price: 120, isVeg: true, jain: "no", nong: false, description: "Dal makhani, paneer, seasonal sabzi, 2 rotis, rice and salad.", serves: 1, rating: 4.5, course: "main", cuisine: "north" },
+      { id: "pd-chicken-thali", name: "Punjabi chicken thali", price: 165, isVeg: false, jain: "no", nong: false, description: "Chicken curry, dal, 2 rotis, rice and salad.", serves: 1, rating: 4.4, course: "main", cuisine: "north" },
+      { id: "pd-chole", name: "Chole bhature", price: 95, isVeg: true, jain: "no", nong: false, description: "Spiced chickpeas with two bhature and onion.", serves: 1, rating: 4.6, course: "main", cuisine: "north" },
     ],
   },
   {
@@ -96,6 +104,8 @@ export const RESTAURANTS: Restaurant[] = [
       { id: "mc-kesari", name: "Rava kesari", price: 45, isVeg: true, jain: "no", nong: false, description: "Semolina, ghee and saffron.", serves: 1, rating: 4.4, course: "dessert", cuisine: "south" },
       { id: "mc-coffee", name: "Filter coffee", price: 35, isVeg: true, jain: "no", nong: false, description: "Strong decoction coffee with milk.", serves: 1, rating: 4.8, course: "drink", cuisine: "south" },
       { id: "mc-neer-mor", name: "Neer mor (spiced buttermilk)", price: 30, isVeg: true, jain: "no", nong: false, description: "Thin buttermilk with ginger and curry leaves.", serves: 1, rating: 4.3, course: "drink", cuisine: "south" },
+      { id: "mc-plain-dosa", name: "Plain dosa", price: 65, isVeg: true, jain: "no", nong: false, description: "Crisp dosa with sambar and chutney.", serves: 1, rating: 4.4, course: "main", cuisine: "south" },
+      { id: "mc-idli-jain", name: "Jain idli chutney (3 pcs)", price: 45, isVeg: true, jain: "tagged", nong: true, description: "Steamed idlis with coconut chutney. No onion or garlic.", serves: 1, rating: 4.3, course: "starter", cuisine: "south" },
     ],
   },
   {
@@ -126,6 +136,8 @@ export const RESTAURANTS: Restaurant[] = [
       { id: "wk-jain-rice", name: "Veg fried rice, no onion no garlic", price: 110, isVeg: true, jain: "no", nong: false, description: "Made without onion and garlic. Ask for no root vegetables.", serves: 1, rating: 3.9, course: "main", cuisine: "chinese" },
       { id: "wk-chk-rice", name: "Chicken fried rice", price: 140, isVeg: false, jain: "no", nong: false, description: "Egg, chicken, spring onion.", serves: 1, rating: 4.2, course: "main", cuisine: "chinese" },
       { id: "wk-chk-noodles", name: "Chicken hakka noodles", price: 140, isVeg: false, jain: "no", nong: false, description: "Noodles with shredded chicken.", serves: 1, rating: 4.3, course: "main", cuisine: "chinese" },
+      { id: "wk-paneer-rice", name: "Paneer fried rice", price: 115, isVeg: true, jain: "no", nong: false, description: "Wok-tossed rice with paneer and vegetables.", serves: 1, rating: 4.3, course: "main", cuisine: "chinese" },
+      { id: "wk-schezwan-noodles", name: "Schezwan veg noodles", price: 105, isVeg: true, jain: "no", nong: false, description: "Spicy noodles with cabbage and capsicum.", serves: 1, rating: 4.2, course: "main", cuisine: "chinese" },
     ],
   },
   {
@@ -152,6 +164,9 @@ export const RESTAURANTS: Restaurant[] = [
       { id: "bh-chicken65", name: "Chicken 65", price: 170, isVeg: false, jain: "no", nong: false, description: "Hyderabadi fried chicken with curry leaves.", serves: 1, rating: 4.4, course: "starter", cuisine: "biryani" },
       { id: "bh-jamun", name: "Gulab jamun (2 pcs)", price: 35, isVeg: true, jain: "no", nong: false, description: "Warm, in sugar syrup.", serves: 1, rating: 4.4, course: "dessert", cuisine: "north" },
       { id: "bh-phirni", name: "Phirni", price: 55, isVeg: true, jain: "no", nong: false, description: "Chilled rice pudding.", serves: 1, rating: 4.3, course: "dessert", cuisine: "north" },
+      { id: "bh-veg-single", name: "Veg dum biryani", price: 85, isVeg: true, jain: "no", nong: false, description: "Single portion with raita.", serves: 1, rating: 4.2, course: "main", cuisine: "biryani" },
+      { id: "bh-paneer", name: "Paneer tikka biryani", price: 110, isVeg: true, jain: "no", nong: false, description: "Single portion with smoky paneer and raita.", serves: 1, rating: 4.4, course: "main", cuisine: "biryani" },
+      { id: "bh-chk-single", name: "Chicken dum biryani", price: 115, isVeg: false, jain: "no", nong: false, description: "Single portion with raita and salan.", serves: 1, rating: 4.5, course: "main", cuisine: "biryani" },
     ],
   },
   {
@@ -179,6 +194,9 @@ export const RESTAURANTS: Restaurant[] = [
       { id: "an-bhel", name: "Bhel puri", price: 45, isVeg: true, jain: "no", nong: false, description: "Puffed rice, chutneys, sev.", serves: 1, rating: 4.1, course: "starter", cuisine: "street" },
       { id: "an-jamun", name: "Gulab jamun (2 pcs)", price: 30, isVeg: true, jain: "no", nong: false, description: "Warm, in sugar syrup.", serves: 1, rating: 4.2, course: "dessert", cuisine: "north" },
       { id: "an-chaas", name: "Masala chaas", price: 25, isVeg: true, jain: "no", nong: false, description: "Spiced buttermilk.", serves: 1, rating: 4.2, course: "drink", cuisine: "street" },
+      { id: "an-cheese-pavbhaji", name: "Cheese pav bhaji", price: 100, isVeg: true, jain: "no", nong: false, description: "Butter bhaji topped with cheese, 2 pav.", serves: 1, rating: 4.6, course: "main", cuisine: "street" },
+      { id: "an-samosa", name: "Samosa (2 pcs)", price: 30, isVeg: true, jain: "no", nong: false, description: "Potato and pea filling with mint chutney.", serves: 1, rating: 4.4, course: "starter", cuisine: "street" },
+      { id: "an-sevpuri", name: "Sev puri", price: 45, isVeg: true, jain: "no", nong: false, description: "Crisp puris with potato, chutneys and sev.", serves: 1, rating: 4.3, course: "starter", cuisine: "street" },
     ],
   },
   {
@@ -233,6 +251,81 @@ export const RESTAURANTS: Restaurant[] = [
     ],
   },
   {
+    id: "r-thali-ghar",
+    name: "Thali Ghar",
+    cuisine: "Thali, Rajasthani",
+    rating: 4.4,
+    ratingCount: "3K+",
+    area: "Deccan",
+    distanceKm: 1.9,
+    etaMins: 35,
+    deliveryFee: 35,
+    costForTwo: 260,
+    maxMealsPerOrder: 100,
+    pureVeg: false,
+    offer: "10% off above ₹2000",
+    hue: "#f4d9a8",
+    emoji: "🍲",
+    menu: [
+      { id: "tg-mini", name: "Mini veg thali", price: 85, isVeg: true, jain: "no", nong: false, description: "Dal, one sabzi, 2 rotis and rice.", serves: 1, rating: 4.3, course: "main", cuisine: "north" },
+      { id: "tg-raj", name: "Rajasthani thali", price: 130, isVeg: true, jain: "no", nong: false, description: "Dal baati, gatte ki sabzi, kadhi, roti and rice.", serves: 1, rating: 4.6, course: "main", cuisine: "north" },
+      { id: "tg-maha", name: "Maharashtrian thali", price: 110, isVeg: true, jain: "no", nong: false, description: "Zunka, bhakri, usal, varan bhaat and thecha.", serves: 1, rating: 4.5, course: "main", cuisine: "north" },
+      { id: "tg-jain", name: "Jain veg thali", price: 100, isVeg: true, jain: "tagged", nong: true, description: "Dal, two sabzis, rotis and rice. No onion, garlic or root vegetables.", serves: 1, rating: 4.4, course: "main", cuisine: "north" },
+      { id: "tg-chicken", name: "Chicken thali", price: 150, isVeg: false, jain: "no", nong: false, description: "Chicken curry, dal, 2 rotis and rice.", serves: 1, rating: 4.4, course: "main", cuisine: "north" },
+      { id: "tg-soup", name: "Cream of tomato soup", price: 50, isVeg: true, jain: "no", nong: false, description: "Smooth tomato soup with croutons.", serves: 1, rating: 4.2, course: "soup", cuisine: "north" },
+      { id: "tg-dhokla", name: "Khaman dhokla (4 pcs)", price: 40, isVeg: true, jain: "no", nong: false, description: "Steamed gram-flour cakes with mustard seeds.", serves: 1, rating: 4.4, course: "starter", cuisine: "street" },
+      { id: "tg-rasmalai", name: "Rasmalai (2 pcs)", price: 55, isVeg: true, jain: "no", nong: false, description: "Soft paneer discs in saffron milk.", serves: 1, rating: 4.6, course: "dessert", cuisine: "north" },
+    ],
+  },
+  {
+    id: "r-momo-corner",
+    name: "Momo Corner",
+    cuisine: "Tibetan, Chinese",
+    rating: 4.3,
+    ratingCount: "2K+",
+    area: "Karve Road",
+    distanceKm: 2.4,
+    etaMins: 30,
+    deliveryFee: 30,
+    costForTwo: 220,
+    maxMealsPerOrder: 80,
+    pureVeg: false,
+    hue: "#f0a983",
+    emoji: "🥟",
+    menu: [
+      { id: "mm-veg", name: "Steamed veg momos (6 pcs)", price: 70, isVeg: true, jain: "no", nong: false, description: "Cabbage and carrot filling with red chutney.", serves: 1, rating: 4.4, course: "starter", cuisine: "chinese" },
+      { id: "mm-paneer", name: "Paneer momos (6 pcs)", price: 85, isVeg: true, jain: "no", nong: false, description: "Paneer and herb filling with red chutney.", serves: 1, rating: 4.5, course: "starter", cuisine: "chinese" },
+      { id: "mm-jain", name: "Jain paneer momos (6 pcs)", price: 85, isVeg: true, jain: "tagged", nong: true, description: "Paneer and cabbage filling. No onion, garlic or carrot.", serves: 1, rating: 4.3, course: "starter", cuisine: "chinese" },
+      { id: "mm-chicken", name: "Chicken momos (6 pcs)", price: 95, isVeg: false, jain: "no", nong: false, description: "Minced chicken filling with red chutney.", serves: 1, rating: 4.6, course: "starter", cuisine: "chinese" },
+      { id: "mm-soup", name: "Hot and sour veg soup", price: 60, isVeg: true, jain: "no", nong: false, description: "Tangy, peppery vegetable soup.", serves: 1, rating: 4.2, course: "soup", cuisine: "chinese" },
+      { id: "mm-noodles", name: "Veg chow mein", price: 85, isVeg: true, jain: "no", nong: false, description: "Stir-fried noodles with vegetables.", serves: 1, rating: 4.3, course: "main", cuisine: "chinese" },
+    ],
+  },
+  {
+    id: "r-slice-street",
+    name: "Slice Street",
+    cuisine: "Pizza, Burgers, Fast Food",
+    rating: 4.2,
+    ratingCount: "5K+",
+    area: "FC Road",
+    distanceKm: 2.1,
+    etaMins: 30,
+    deliveryFee: 35,
+    costForTwo: 350,
+    maxMealsPerOrder: 80,
+    pureVeg: false,
+    hue: "#f3b38f",
+    emoji: "🍕",
+    menu: [
+      { id: "ss-margherita", name: "Margherita pizza (serves 2)", price: 190, isVeg: true, jain: "no", nong: false, description: "Tomato, mozzarella and basil.", serves: 2, rating: 4.5, course: "main", cuisine: "fastfood" },
+      { id: "ss-jain-pizza", name: "Jain veg pizza (serves 2)", price: 210, isVeg: true, jain: "tagged", nong: true, description: "Capsicum, corn and cheese. No onion or garlic.", serves: 2, rating: 4.4, course: "main", cuisine: "fastfood" },
+      { id: "ss-veg-burger", name: "Crispy veg burger", price: 75, isVeg: true, jain: "no", nong: false, description: "Vegetable patty, lettuce and mayo.", serves: 1, rating: 4.2, course: "main", cuisine: "fastfood" },
+      { id: "ss-garlic-bread", name: "Cheesy garlic bread (4 pcs)", price: 90, isVeg: true, jain: "no", nong: false, description: "Baked with herbs and mozzarella.", serves: 1, rating: 4.3, course: "starter", cuisine: "fastfood" },
+      { id: "ss-fries", name: "Salted fries", price: 60, isVeg: true, jain: "no", nong: false, description: "Crisp golden fries.", serves: 1, rating: 4.2, course: "starter", cuisine: "fastfood" },
+      { id: "ss-brownie", name: "Chocolate brownie", price: 60, isVeg: true, jain: "no", nong: false, description: "Fudgy, with chocolate sauce.", serves: 1, rating: 4.5, course: "dessert", cuisine: "fastfood" },
+    ],
+  },
+  {
     id: "r-kulfi",
     name: "Kulfi Junction",
     cuisine: "Desserts, Ice Cream",
@@ -255,6 +348,8 @@ export const RESTAURANTS: Restaurant[] = [
     ],
   },
 ];
+
+for (const r of RESTAURANTS) for (const i of r.menu) i.imageUrl = DISH_PHOTO[i.id];
 
 export const SUPPLIES: Product[] = [
   { id: "p-plates", name: "Paper plates, 11 inch", packLabel: "Pack of 25", price: 79, unitsPerPack: 25, perPerson: 1, emoji: "🍽️", category: "supply" },

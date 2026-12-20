@@ -204,6 +204,13 @@ export function TopBar({ title, subtitle, back = "/", right }: { title: string; 
   );
 }
 
+/** Square dish photo in a list; nothing when the menu has no photo. */
+export function DishPhoto({ src, className = "h-14 w-14" }: { src?: string; className?: string }) {
+  if (!src) return null;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt="" loading="lazy" className={`shrink-0 rounded-xl bg-[#f2f2f7] object-cover ${className}`} />;
+}
+
 export function DishTile({ emoji, hue, imageUrl, className = "" }: { emoji: string; hue: string; imageUrl?: string; className?: string }) {
   if (imageUrl)
     // eslint-disable-next-line @next/next/no-img-element

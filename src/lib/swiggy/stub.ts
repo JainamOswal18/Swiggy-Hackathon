@@ -74,6 +74,7 @@ function menuCategories(r: Restaurant) {
     inStock: 1,
     isVeg: i.isVeg,
     rating: i.rating?.toFixed(1),
+    imageUrl: i.imageUrl,
     hasVariants: false,
     hasAddons: false,
   });

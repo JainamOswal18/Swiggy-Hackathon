@@ -250,7 +250,7 @@ function mkLine(rid: string, i: MenuItem, group: DietGroup, people: number, cs: 
     rid,
     merged,
     itemId: i.id,
-    name: i.name,
+    name: i.name, imageUrl: i.imageUrl,
     group,
     groupLabel: label,
     course: cs.course,
@@ -1015,7 +1015,7 @@ function optionsFor(ctx: Ctx, sol: Solution, courseId: string, limit = 12, cuisi
           opts.push({
             id: itemRef(r, i),
             label: i.name,
-            restaurantName: r.name,
+            restaurantName: r.name, imageUrl: i.imageUrl,
             detail: [CUISINE_LABEL[i.cuisine], jainOk(i) ? "Jain-friendly" : ""].filter(Boolean).join(" · "),
             cuisine: i.cuisine,
             perHead: Math.round(perServing(i) * SHARE[cs.course]),
@@ -1041,7 +1041,7 @@ function optionsFor(ctx: Ctx, sol: Solution, courseId: string, limit = 12, cuisi
         opts.push({
           id: itemRef(r, i),
           label: i.name,
-          restaurantName: r.name,
+          restaurantName: r.name, imageUrl: i.imageUrl,
           detail: [CUISINE_LABEL[i.cuisine], nv ? `non-veg: ${nv.name}` : "", jainOk(i) ? "Jain-friendly" : ""].filter(Boolean).join(" · "),
           cuisine: i.cuisine,
           perHead: Math.round(perServing(i) * SHARE[cs.course]),

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { DietMark, inr, StarBadge } from "@/components/ui";
+import { DietMark, DishPhoto, inr, StarBadge } from "@/components/ui";
 import type { Shortlist } from "@/lib/menu/shortlist";
 import type { Course, DietGroup, DishOption, DishPick, EventInput, GuestGap, MenuPrefs } from "@/lib/types";
 
@@ -104,7 +104,7 @@ export function DishList({
         </button>{" "}
         or{" "}
         <button className="font-bold underline" onClick={() => onDone([], [])}>
-          let Swiggy choose
+          continue without picking
         </button>
       </div>
     );
@@ -113,7 +113,15 @@ export function DishList({
   const gap = gaps[0];
   return (
     <div className="ml-9 mt-3 space-y-3">
-      {list.groups.length === 0 && <div className="rounded-2xl bg-white p-3 text-[13px] text-ink-2">Nothing near the venue fits here. Name a dish, or let Swiggy choose.</div>}
+      {list.groups.length === 0 && (
+        <div className="rounded-2xl bg-white p-3 text-[13px] text-ink-2">
+          Nothing near the venue fits here. Name a dish, or{" "}
+          <button className="font-bold text-brand" onClick={() => onDone([], [])}>
+            continue without picking
+          </button>
+          .
+        </div>
+      )}
       {list.minPerHead && (
         <div className="rounded-2xl bg-warn-soft p-3 text-[12px] font-semibold text-warn">
           With your courses and cuisines, the cheapest menu nearby is about ₹{list.minPerHead} a head, over your ₹{ev.budgetPerHead}. These are the lowest-cost options; you can drop a course later to fit.
@@ -134,6 +142,7 @@ export function DishList({
                   <li key={o.ref}>
                     <label className={`flex cursor-pointer items-start gap-2.5 px-3 py-2.5 ${on ? "bg-brand-soft/60" : ""}`}>
                       <input type="checkbox" checked={on} disabled={busy} onChange={() => toggle(o)} className="mt-0.5 h-4 w-4 shrink-0 accent-[#ff5200]" />
+                      <DishPhoto src={o.imageUrl} />
                       <span className="min-w-0 flex-1">
                         <span className="block text-[13px] font-bold leading-snug">{o.name}</span>
                         <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-3">
@@ -206,20 +215,15 @@ export function DishList({
             </button>
           </div>
         </div>
-      ) : (
-        <div className="flex gap-2">
-          <button
-            disabled={busy || !ticked.length}
-            onClick={() => check(ticked, skips)}
-            className="flex-1 rounded-2xl bg-ink px-4 py-2.5 text-[13px] font-extrabold text-white disabled:opacity-30"
-          >
-            {busy ? "Checking…" : ticked.length > 1 ? `Add ${ticked.length} dishes` : "Add"}
-          </button>
-          <button disabled={busy} onClick={() => onDone([], [])} className="rounded-2xl bg-white px-4 py-2.5 text-[13px] font-bold text-ink-2 ring-1 ring-line">
-            Let Swiggy choose
-          </button>
-        </div>
-      )}
+      ) : list.groups.length > 0 ? (
+        <button
+          disabled={busy || !ticked.length}
+          onClick={() => check(ticked, skips)}
+          className="w-full rounded-2xl bg-ink px-4 py-2.5 text-[13px] font-extrabold text-white disabled:opacity-30"
+        >
+          {busy ? "Checking…" : ticked.length > 1 ? `Add ${ticked.length} dishes` : "Add"}
+        </button>
+      ) : null}
     </div>
   );
 }
