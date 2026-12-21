@@ -8,9 +8,9 @@ import { clearMenu, loadEvent, NEW_EVENT, saveEvent } from "@/lib/event-store";
 import type { DietGroup, EventInput } from "@/lib/types";
 
 const GROUPS: { id: DietGroup; label: string; veg: boolean; hint?: string }[] = [
-  { id: "veg", label: "Veg", veg: true },
+  { id: "veg", label: "Veg", veg: true, hint: "The rest of the headcount" },
+  { id: "nonveg", label: "Non-veg", veg: false, hint: "Chicken or egg: we ask next" },
   { id: "jain", label: "Jain", veg: true, hint: "No onion, garlic or root veg" },
-  { id: "nonveg", label: "Non-veg", veg: false },
 ];
 
 export default function CreateEvent() {
@@ -18,6 +18,7 @@ export default function CreateEvent() {
   const [ev, setEv] = useState<EventInput>(NEW_EVENT);
   const [scenes, setScenes] = useState(false);
   const [imported, setImported] = useState(0);
+  const [jainOpen, setJainOpen] = useState(false);
   useEffect(() => {
     const saved = loadEvent();
     if (saved) setEv(saved);
@@ -99,7 +100,7 @@ export default function CreateEvent() {
         </Card>
 
         <Card title="Diet split">
-          {GROUPS.map((g) => (
+          {GROUPS.filter((g) => g.id !== "jain" || jainOpen || ev.diet.jain > 0).map((g) => (
             <div key={g.id} className="flex items-center justify-between py-1.5">
               <div className="flex items-center gap-2">
                 <DietMark veg={g.veg} />
@@ -115,6 +116,11 @@ export default function CreateEvent() {
               )}
             </div>
           ))}
+          {!jainOpen && ev.diet.jain === 0 && (
+            <button onClick={() => setJainOpen(true)} className="text-[13px] font-bold text-brand">
+              + Any Jain guests? (optional)
+            </button>
+          )}
           {split !== ev.headcount && (
             <div className="mt-2 rounded-xl bg-warn-soft px-3 py-2 text-[13px] text-warn">
               The split adds up to {split}, not {ev.headcount}.
@@ -193,7 +199,7 @@ const SCENES_EVENTS = [
     time: "18:30",
     venue: "Seminar Hall, Shivajinagar, Pune",
     going: 60,
-    diet: { veg: 35, jain: 10, nonveg: 15 },
+    diet: { veg: 32, jain: 0, nonveg: 28 },
   },
   {
     id: "sc-2",
@@ -202,7 +208,7 @@ const SCENES_EVENTS = [
     time: "13:00",
     venue: "Studio 3, Deccan, Pune",
     going: 42,
-    diet: { veg: 24, jain: 6, nonveg: 12 },
+    diet: { veg: 22, jain: 0, nonveg: 20 },
   },
 ];
 
@@ -223,7 +229,8 @@ function ScenesSheet({ onClose, onImport }: { onClose: () => void; onImport: (e:
                 {s.date} · {s.time} · {s.venue}
               </div>
               <div className="mt-1 text-xs text-ink-2">
-                RSVP diet answers: {s.diet.veg} veg · {s.diet.jain} Jain · {s.diet.nonveg} non-veg
+                RSVP diet answers: {s.diet.veg} veg · {s.diet.nonveg} non-veg
+                {s.diet.jain > 0 && ` · ${s.diet.jain} Jain`}
               </div>
             </button>
           ))}

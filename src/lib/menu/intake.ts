@@ -206,15 +206,14 @@ export function nextQuestion(s: IntakeState, ev: EventInput, cat: Catalog | null
   if (!has(s, "extra")) {
     return {
       id: "extra",
-      text: "Anything else? Allergies, a dish you must have, or something to avoid.",
+      text: "Anything else? A dish you must have, or something to avoid.",
       multi: false,
       chips: [
         { value: "none", label: "No, that's all" },
-        { value: "Someone is allergic to peanuts", label: "Peanut allergy", asText: true },
         { value: "We must have pav bhaji", label: "Must have pav bhaji", asText: true },
         { value: "No mushrooms please", label: "No mushrooms", asText: true },
       ],
-      placeholder: "e.g. “2 people allergic to peanuts, and no mushrooms”",
+      placeholder: "e.g. “must have pav bhaji, no mushrooms”, or an allergy",
     };
   }
   return null;

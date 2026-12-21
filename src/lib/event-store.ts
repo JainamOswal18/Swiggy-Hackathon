@@ -30,7 +30,7 @@ export const DEFAULT_EVENT: EventInput = {
   venue: "Seminar Hall, Shivajinagar, Pune",
   headcount: 60,
   budgetPerHead: 120,
-  diet: { veg: 35, jain: 10, nonveg: 15 },
+  diet: { veg: 32, jain: 0, nonveg: 28 },
   note: "",
   supplies: true,
 };

@@ -45,7 +45,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const facts: [string, string][] = [
     ["Date", `${event.date}, food by ${event.time}`],
     ["Venue", event.venue],
-    ["Headcount", `${event.headcount} (veg ${event.diet.veg}, Jain ${event.diet.jain}, non-veg ${event.diet.nonveg})`],
+    ["Headcount", `${event.headcount} (veg ${event.diet.veg}, non-veg ${event.diet.nonveg}${event.diet.jain ? `, Jain ${event.diet.jain}` : ""})`],
     ["Budget", `${rs(plan.budget)} (${rs(event.budgetPerHead)} per head)`],
     ["Bill no.", `SFC-${ev.id.toUpperCase()}`],
   ];

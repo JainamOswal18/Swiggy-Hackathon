@@ -173,9 +173,11 @@ export default function MenuBuilder() {
             <span className="flex items-center gap-1">
               <DietMark veg /> {ev.diet.veg} veg
             </span>
-            <span className="flex items-center gap-1">
-              <DietMark veg /> {ev.diet.jain} Jain
-            </span>
+            {ev.diet.jain > 0 && (
+              <span className="flex items-center gap-1">
+                <DietMark veg /> {ev.diet.jain} Jain
+              </span>
+            )}
             <span className="flex items-center gap-1">
               <DietMark veg={false} /> {ev.diet.nonveg} non-veg
             </span>

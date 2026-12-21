@@ -148,7 +148,7 @@ export function DishList({
                         <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-3">
                           <span>{o.restaurantName}</span>
                           <StarBadge rating={o.rating} />
-                          <Tag o={o} />
+                          <Tag o={o} jain={ev.diet.jain > 0} />
                         </span>
                       </span>
                       <span className="shrink-0 text-right">
@@ -228,11 +228,12 @@ export function DishList({
   );
 }
 
-function Tag({ o }: { o: DishOption }) {
+/** Jain labels only matter when the event has Jain guests. */
+function Tag({ o, jain }: { o: DishOption; jain: boolean }) {
   return (
     <span className="inline-flex items-center gap-1 font-semibold text-ink-2">
       <DietMark veg={o.isVeg} />
-      {!o.isVeg ? "Non-veg" : o.jain === "tagged" ? "Jain" : o.jain === "inferred" ? "Jain? confirm" : "Veg"}
+      {!o.isVeg ? "Non-veg" : jain && o.jain === "tagged" ? "Jain" : jain && o.jain === "inferred" ? "Jain? confirm" : "Veg"}
     </span>
   );
 }

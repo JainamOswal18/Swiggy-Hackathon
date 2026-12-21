@@ -4,7 +4,7 @@ import { RESTAURANTS } from "@/lib/swiggy/mock-data";
 
 export default function FoodHome() {
   const top = [...RESTAURANTS].sort((a, b) => b.rating - a.rating).slice(0, 4);
-  const jain = RESTAURANTS.filter((r) => r.menu.some((i) => i.jain === "tagged"));
+  const pureVeg = RESTAURANTS.filter((r) => r.menu.every((i) => i.isVeg));
   return (
     <>
       <Screen>
@@ -31,8 +31,8 @@ export default function FoodHome() {
         <h2 className="px-4 pt-5 text-lg font-extrabold">Top rated near you</h2>
         <Rail items={top} />
 
-        <h2 className="px-4 pt-5 text-lg font-extrabold">Explore Jain Food</h2>
-        <Rail items={jain} />
+        <h2 className="px-4 pt-5 text-lg font-extrabold">Pure veg near you</h2>
+        <Rail items={pureVeg} />
 
         <h2 className="px-4 pt-5 text-lg font-extrabold">What&apos;s on your mind?</h2>
         <div className="no-scrollbar flex gap-4 overflow-x-auto px-4 py-3">

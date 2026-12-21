@@ -2,19 +2,19 @@
 
 A prototype for the **Swiggy Food for Thought Challenge 2.0**.
 
-College clubs feed 40 to 100 people at events on a fixed budget, across several restaurants, with veg, Jain and non-veg guests. Today that takes a spreadsheet, a few phones and a pile of bills. Swiggy for Clubs plans the food within the budget, places all the orders at once, produces one bill for reimbursement, and helps pay for it. The club earns Swiggy credit when attendees join Student Rewards through the event QR.
+College clubs feed 40 to 100 people at events on a fixed budget, across several restaurants, with roughly half the room veg and half non-veg. Today that takes a spreadsheet, a few phones and a pile of bills. Swiggy for Clubs plans the food within the budget, places all the orders at once, produces one bill for reimbursement, and helps pay for it. The club earns Swiggy credit when attendees join Student Rewards through the event QR.
 
 > **Sandbox only.** All orders go to a local stand-in for Swiggy's MCP servers. No real orders are placed and no payment is taken. The code refuses Swiggy's production host.
 
 ## Demo flow
 
 1. **Swiggy home → Party tab → Swiggy for Clubs.**
-2. **Plan event food.** Import RSVPs from Swiggy Scenes (simulated), or enter the headcount, budget per head (₹120 by default) and diet split (veg / Jain / non-veg) by hand.
-3. **What should we serve?** The app asks one question at a time: the spread (snacks, a meal, a full spread or your own courses), cuisines, drinks (Instamart or restaurants, and which kinds), Jain handling, what non-veg guests get, what matters most (taste, budget or fewer deliveries), and allergies or must-have dishes. Tap a chip or type a sentence: *"Chinese starters, a North Indian main and cold drinks from Instamart"* answers several questions at once. Follow-ups depend on what restaurants near the venue actually serve.
-   - **Pick real dishes in the chat.** For each course, or as soon as you name a dish (*"thali and pav bhaji"*), the app lists 3 options with restaurant, rating, price a person and a Veg / Jain / Non-veg tag, plus *Show more*. Only dishes that fit the budget per head with the rest of the menu are listed; if none fit, it says so and shows the closest. The best match is already ticked.
-   - If the ticked dishes leave out Jain, veg or non-veg guests, it offers one that covers them.
+2. **Plan event food.** Import RSVPs from Swiggy Scenes (simulated), or enter the headcount, budget per head (₹120 by default) and the veg / non-veg split by hand. Jain guests are an optional extra row.
+3. **What should we serve?** The app asks one question at a time: the spread (snacks, a meal, a full spread or your own courses), cuisines, drinks (Instamart or restaurants, and which kinds), what non-veg guests get (chicken, egg, either, or keep it all veg), what matters most (taste, budget or fewer deliveries), and must-have dishes or things to avoid. A Jain question appears only when the event has Jain guests. Tap a chip or type a sentence: *"Chinese starters, a North Indian main and cold drinks from Instamart"* answers several questions at once. Follow-ups depend on what restaurants near the venue actually serve.
+   - **Pick real dishes in the chat.** For each course, or as soon as you name a dish (*"thali and pav bhaji"*), the app lists 3 options with restaurant, rating, price a person and a Veg / Non-veg tag (Jain too, when there are Jain guests), plus *Show more*. Only dishes that fit the budget per head with the rest of the menu are listed; if none fit, it says so and shows the closest. The best match is already ticked.
+   - If the ticked dishes leave out the non-veg guests (or the veg ones), it says so and offers a dish for them: *"Your 28 non-veg guests would get the veg main course. Add Chicken tikka roll for them?"*
    - Several dishes in one course share the guests evenly. Picked dishes are never replaced without asking, even when they need too many restaurants or you ask to save money.
-4. **Build the menu.** One card per course, each from whichever restaurant suits it: the starter from a Chinese place, the main from a North Indian one, Jain dishes from a Jain kitchen, drinks from Instamart. For each course you can:
+4. **Build the menu.** One card per course, each from whichever restaurant suits it: the starter from a Chinese place, the main from a North Indian one, a chicken dish for the non-veg guests from a roll place, drinks from Instamart. Veg and non-veg dishes are sized separately from the split. For each course you can:
    - **Change item**: change the cuisine, or pick any dish nearby, with the exact price change shown;
    - change quantities, remove it, or **add a course**;
    - edit the Instamart order: change any drink or supply for another product (searched on Instamart), set the packs, remove it, or **add from Instamart** (ice, snacks, a cake, bin bags…);
@@ -69,7 +69,8 @@ Phone UI (Next.js App Router, React, Tailwind)
 ```
 
 - **The AI never does the maths.** Gemini labels dishes and turns words into a fixed set of edits (*pick this dish*, *change the cuisine*, *add a course*, *save ₹500*…). Code checks every edit against the menu data, then works out each total, fee and budget check, so the menu always adds up. The chat never states a price itself.
-- **Jain, the hard part.** Swiggy menus only say veg or non-veg. A dish counts as Jain when it's in a Jain category or named Jain (*tagged*). It's *inferred* when Gemini finds its name or description says it's made without onion and garlic. Jain food also avoids root vegetables, which a menu rarely states, so inferred dishes are marked in the plan and need the organiser's tick. The planner prefers tagged dishes.
+- **Veg and non-veg, sized separately.** In our survey, 47% of students are veg and 46% eat egg or non-veg, so both sides matter. Veg comes from Swiggy's menu tag, never from AI. The solver sizes each dish for the group it feeds (*Veg · 32*, *Non-veg · 28*), never gives a non-veg dish to veg guests, and lets veg dishes cover non-veg guests only when the organiser says so or the budget leaves no choice (the plan says so).
+- **Jain and allergies, when asked.** Jain guests (7% in the survey) are an optional row. A dish counts as Jain when it's in a Jain category or named Jain (*tagged*), or *inferred* when Gemini finds it's made without onion and garlic; inferred dishes need the organiser's tick. Allergies typed in the chat keep matching dishes off the menu.
 - **Swiggy MCP.** The sandbox stub (`src/lib/swiggy/stub.ts`) uses the same tool names and response shapes as Swiggy's Food and Instamart MCP servers. Pointing `SWIGGY_MCP_BASE` at Swiggy staging needs no code change; sign-in there uses Swiggy's OAuth (phone + OTP).
 
 ## What is simulated
