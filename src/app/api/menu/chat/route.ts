@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { chatEdit } from "@/lib/menu/ai";
 import { diff, loadMenuData, runOps, solve } from "@/lib/menu/server";
-import { applyOp, courseOptions, resolveCheaper } from "@/lib/menu/solver";
+import { applyEdit, courseOptions, resolveCheaper } from "@/lib/menu/solver";
 import type { EventInput, MenuSpec, Suggestion } from "@/lib/types";
 
 export const maxDuration = 60;
@@ -46,7 +46,7 @@ export async function POST(req: Request) {
     const want = Number.isFinite(asked) && asked > 0 ? asked : (cut.amount ?? Math.max(1, before.over));
     if (saved < want) {
       const more = resolveCheaper(ev2, spec2, reloaded.data, want - saved, cut.courseId);
-      const replaced = solve(ev2, more.ops.reduce((s, o) => applyOp(s, o, reloaded.data), spec2), reloaded.data);
+      const replaced = solve(ev2, more.ops.reduce((s, o) => applyEdit(ev2, s, o, reloaded.data), spec2), reloaded.data);
       const saves = after.plan.total - replaced.plan.total;
       if (more.ops.length && saves > 0) {
         ask = { label: more.ops.length > 1 ? `Yes, make ${more.ops.length} changes` : "Yes, change it", saves, ops: more.ops, details: more.labels };

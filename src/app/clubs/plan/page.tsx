@@ -518,7 +518,7 @@ function CourseCard({
       )}
       <div className="flex items-center gap-2 border-t border-line px-3 py-2">
         <button disabled={busy} onClick={onSwap} className="rounded-full bg-brand-soft px-3 py-1.5 text-[12px] font-extrabold text-brand">
-          ⇄ Change order
+          ⇄ Change item
         </button>
         {c.course === "drink" && (
           <button
@@ -769,7 +769,7 @@ function ChatSheet({
       setChat((c) => [...c, { role: "bot", text: data.reply, changes: data.changes, money: data.money, ask: data.ask }]);
       if (data.applied) onResult(data.result, data.event);
     } catch {
-      setChat((c) => [...c, { role: "bot", text: "Sorry, something went wrong. Try again, or use Change order on the menu." }]);
+      setChat((c) => [...c, { role: "bot", text: "Sorry, something went wrong. Try again, or use Change item on the menu." }]);
     } finally {
       setBusy(false);
     }
@@ -873,7 +873,7 @@ function InstamartRow({ line, busy, run, onChange }: { line: SuppliesLine; busy:
         </div>
         <div className="mt-1 flex gap-3 text-[11px] font-extrabold">
           <button disabled={busy} onClick={onChange} className="text-brand">
-            Change order
+            Change item
           </button>
           <button disabled={busy} onClick={() => run([{ op: "im_qty", productId: line.productId, qty: 0 }])} className="text-ink-3">
             Remove

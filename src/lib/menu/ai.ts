@@ -328,7 +328,7 @@ reply: one or two short, friendly sentences saying what you changed or answering
     else console.warn("menu chat: dropped op", JSON.stringify(f));
   }
   // Never claim an edit that didn't hold up.
-  if (ai.ops.length && !ops.length) return { reply: "Sorry, I couldn't make that change. Try Change order on the menu, or say it another way.", ops, source: "gemini" };
+  if (ai.ops.length && !ops.length) return { reply: "Sorry, I couldn't make that change. Try Change item on the menu, or say it another way.", ops, source: "gemini" };
   return { reply: ai.reply, ops, source: "gemini" };
 }
 
@@ -408,5 +408,5 @@ function rulesChat(result: MenuResult, message: string): { reply: string; ops: M
   if (/add|include|also/.test(t) && add) return { reply: `Added a ${COURSE_LABEL[add].toLowerCase()}.`, ops: [{ op: "add_course", course: add }] };
   const cuisine = CUISINES.find((c) => t.includes(CUISINE_LABEL[c].toLowerCase()) || t.includes(c));
   if (cuisine && named) return { reply: `Switched the ${COURSE_LABEL[named.course].toLowerCase()} to ${CUISINE_LABEL[cuisine]}.`, ops: [{ op: "set_cuisine", courseId: named.id, cuisine }] };
-  return { reply: "The AI assistant is unavailable right now. Use Change order and Add course on the menu, or try a simpler request.", ops: [] };
+  return { reply: "The AI assistant is unavailable right now. Use Change item and Add course on the menu, or try a simpler request.", ops: [] };
 }

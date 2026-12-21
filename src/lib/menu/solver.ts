@@ -1067,6 +1067,16 @@ export function lockCourse(event: EventInput, spec: MenuSpec, data: MenuData, co
   return { ...spec, courses: spec.courses.map((c) => (c.id === courseId ? { ...c, picks: locked.picks } : c)) };
 }
 
+/**
+ * Apply one edit the way the organiser sees it priced: changing a dish keeps
+ * every other course as it is, so the ₹ change shown is the change they get.
+ */
+export function applyEdit(event: EventInput, spec: MenuSpec, op: MenuOp, data: MenuData): MenuSpec {
+  let sp = spec;
+  if (op.op === "pick") for (const c of sp.courses) if (c.id !== op.courseId) sp = lockCourse(event, sp, data, c.id);
+  return applyOp(sp, op, data);
+}
+
 export function courseOptions(event: EventInput, spec: MenuSpec, data: MenuData, courseId: string, cuisine?: Cuisine): CourseOption[] {
   const ctx = makeCtx(event, spec, data);
   const { sol } = solveCtx(ctx);
@@ -1162,7 +1172,7 @@ function cheaperOps(
       // Skipping a course makes earlier changes to it pointless.
       if (first.op === "remove_course") steps = steps.filter((st) => !st.ops.some((o) => "courseId" in o && o.courseId === first.courseId));
       steps.push({ ops: pick.ops, label: pick.label });
-      spec = pick.ops.reduce((sp, op) => applyOp(sp, op, ctx.data), spec);
+      spec = pick.ops.reduce((sp, op) => applyEdit(ctx.event, sp, op, ctx.data), spec);
       const after = solveCtx({ ...ctx, spec }).sol;
       if (after) saved = start - after.total;
       if (courseId) break;

@@ -4,7 +4,7 @@ import { loadSwiggyData, type DataSource } from "../swiggy";
 import { COURSES, type Course, type Cuisine, type DrinkKind, type EventInput, type MenuOp, type MenuResult, type MenuSpec, type Plan } from "../types";
 import { COURSE_LABEL } from "./classify";
 import type { Catalog } from "./intake";
-import { applyOp, lockCourse, resolveCheaper, solveMenu, type MenuData } from "./solver";
+import { applyEdit, applyOp, lockCourse, resolveCheaper, solveMenu, type MenuData } from "./solver";
 
 export interface Loaded {
   data: MenuData;
@@ -52,12 +52,14 @@ export function runOps(event: EventInput, spec: MenuSpec, ops: MenuOp[], data: M
       // Only dishes Swiggy chose change here; the organiser's own picks need their OK.
       const mine = new Set(sp.courses.filter((c) => c.chosen).map((c) => c.id));
       const { ops: cuts } = resolveCheaper(ev, sp, data, op.amount, op.courseId, true);
-      sp = cuts.reduce((s, o) => applyOp(s, o, data), sp);
+      sp = cuts.reduce((s, o) => applyEdit(ev, s, o, data), sp);
       sp = { ...sp, courses: sp.courses.map((c) => ({ ...c, chosen: mine.has(c.id) || undefined })) };
     } else if (op.op === "im_qty" || op.op === "im_replace" || op.op === "im_add") {
       // An Instamart change shouldn't quietly change the food: keep every dish as it is.
       for (const c of sp.courses) sp = lockCourse(ev, sp, data, c.id);
       sp = applyOp(sp, op, data);
+    } else if (op.op === "pick") {
+      sp = applyEdit(ev, sp, op, data);
     } else if (op.op === "set_qty") {
       // Keep the dish the organiser is looking at; only its quantity changes.
       sp = applyOp(lockCourse(ev, sp, data, op.courseId), op, data);

@@ -15,7 +15,7 @@ College clubs feed 40 to 100 people at events on a fixed budget, across several 
    - If the ticked dishes leave out Jain, veg or non-veg guests, it offers one that covers them.
    - Several dishes in one course share the guests evenly. Picked dishes are never replaced without asking, even when they need too many restaurants or you ask to save money.
 4. **Build the menu.** One card per course, each from whichever restaurant suits it: the starter from a Chinese place, the main from a North Indian one, Jain dishes from a Jain kitchen, drinks from Instamart. For each course you can:
-   - **Change order**: change the cuisine, or pick any dish nearby, with the exact price change shown;
+   - **Change item**: change the cuisine, or pick any dish nearby, with the exact price change shown;
    - change quantities, remove it, or **add a course**;
    - edit the Instamart order: change any drink or supply for another product (searched on Instamart), set the packs, remove it, or **add from Instamart** (ice, snacks, a cake, bin bags…);
    - set the priority (*Best taste*, *Stretch budget*, *Fewest deliveries*).
