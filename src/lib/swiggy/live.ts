@@ -29,7 +29,8 @@ async function loc(): Promise<{ addressId: string }> {
 
 /** One search per cuisine and course the menu builder offers */
 const FOOD_QUERIES = ["jain", "north indian", "south indian", "chinese", "biryani", "street food", "rolls", "desserts"];
-const MAX_RESTAURANTS = 12;
+const MAX_RESTAURANTS = 48;
+const RELEVANT = 8; // results kept per search
 const DEFAULT_DELIVERY_FEE = 40; // real fee comes from the cart
 const DEFAULT_MAX_MEALS = 50; // assumption until restaurants confirm bulk capacity
 
@@ -119,26 +120,33 @@ function art(cuisine: string): [string, string] {
 
 /* ---------- Food ---------- */
 
+const byRating = (a: Obj, b: Obj) =>
+  (num(b.avgRating) || 0) - (num(a.avgRating) || 0) || (num(a.distanceKm) || 0) - (num(b.distanceKm) || 0);
+const costForTwo = (r: Obj) => rupees(r.costForTwo) || Infinity;
+
+/**
+ * For each cuisine search: its first results (Swiggy ranks by relevance and
+ * rating) and its cheapest restaurant, since club budgets are often ₹80–120
+ * a head. Up to MAX_RESTAURANTS.
+ */
 async function searchRestaurants(): Promise<Obj[]> {
-  const seen = new Map<string, Obj>();
+  const picked = new Map<string, Obj>();
   for (const query of FOOD_QUERIES) {
     try {
       const res = await callTool("food", "search_restaurants", { query, ...(await loc()) });
-      for (const r of findArray(res, ["restaurants", "results", "items"])) {
-        const id = str(r.id);
-        if (!id || seen.has(id)) continue;
+      const hits = findArray(res, ["restaurants", "results", "items"]).filter((r) => {
         const status = str(r.availabilityStatus).toUpperCase();
-        if (status && status !== "OPEN") continue;
-        seen.set(id, r);
-      }
+        return str(r.id) && (!status || status === "OPEN") && (num(r.avgRating) >= 3.8 || !Number.isFinite(num(r.avgRating)));
+      });
+      const fresh = hits.filter((r) => !picked.has(str(r.id)));
+      const best = fresh.slice(0, RELEVANT);
+      const cheapest = [...fresh].sort((a, b) => costForTwo(a) - costForTwo(b) || byRating(a, b))[0];
+      for (const r of [...best, cheapest]) if (r && picked.size < MAX_RESTAURANTS) picked.set(str(r.id), r);
     } catch (err) {
       console.warn(`search_restaurants "${query}" failed:`, err);
     }
   }
-  return [...seen.values()]
-    .filter((r) => num(r.avgRating) >= 3.8 || !Number.isFinite(num(r.avgRating)))
-    .sort((a, b) => (num(b.avgRating) || 0) - (num(a.avgRating) || 0) || (num(a.distanceKm) || 0) - (num(b.distanceKm) || 0))
-    .slice(0, MAX_RESTAURANTS);
+  return [...picked.values()];
 }
 
 /** Category titles that say nothing about the course */

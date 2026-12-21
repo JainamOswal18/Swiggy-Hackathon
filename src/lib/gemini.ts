@@ -95,15 +95,20 @@ const cache = new Map<string, MenuReview>();
  * (2) dishes that clash with the organiser's note, (3) course and cuisine
  * for dishes the parser couldn't place. Keyword rules if Gemini is down.
  */
-export async function reviewMenus(restaurants: Restaurant[], note: string): Promise<MenuReview> {
-  const cacheKey = note.trim().toLowerCase() + "|" + restaurants.flatMap((r) => r.menu.map((i) => i.id)).join(",");
+export async function reviewMenus(restaurants: Restaurant[], note: string, jainGuests = true): Promise<MenuReview> {
+  const cacheKey = `${jainGuests ? "jain" : "-"}|${note.trim().toLowerCase()}|${restaurants.flatMap((r) => r.menu.map((i) => i.id)).join(",")}`;
   const hit = cache.get(cacheKey);
   if (hit) return hit;
 
+  // Send only what this event needs: every dish for a note, else untagged veg dishes when there are Jain guests.
+  const hasNote = note.trim() !== "";
   const items = restaurants.flatMap((r) =>
-    r.menu.map((i) => ({ id: i.id, restaurant: r.name, name: i.name, description: i.description, veg: i.isVeg, jainTag: i.jain === "tagged" })),
+    r.menu
+      .filter((i) => hasNote || (jainGuests && i.isVeg && i.jain !== "tagged"))
+      .map((i) => ({ id: i.id, restaurant: r.name, name: i.name, description: i.description, veg: i.isVeg, jainTag: i.jain === "tagged" })),
   );
   const guessed = restaurants.flatMap((r) => r.menu.filter((i) => i.guessed).map((i) => ({ id: i.id, name: i.name, restaurantCuisine: r.cuisine })));
+  if (!items.length && !guessed.length) return rulesReview(restaurants);
 
   const prompt = `You review restaurant menus for a college club event in India.
 

@@ -90,6 +90,13 @@ function guests(ctx: Ctx, cs: CourseSpec): Record<DietGroup, number> {
   return out;
 }
 
+/** A dish name matches a keyword when it has every word of it ("chocolate cake" ↔ "Chocolate Mousse Cake"). */
+export function nameHas(name: string, kw: string | undefined): boolean {
+  if (!kw) return false;
+  const n = name.toLowerCase();
+  return kw.toLowerCase().split(/\s+/).filter(Boolean).every((w) => n.includes(w.replace(/s$/, "")));
+}
+
 /* ---------- items ---------- */
 
 export const itemRef = (r: Restaurant, i: MenuItem) => `${r.id}::${i.id}`;
@@ -129,7 +136,7 @@ export const itemRating = (r: Restaurant, i: MenuItem) => i.rating ?? r.rating;
 
 function rank(ctx: Ctx, r: Restaurant, items: MenuItem[], cs: CourseSpec) {
   const kw = cs.keyword?.toLowerCase().trim();
-  const kwMiss = (i: MenuItem) => (kw && i.name.toLowerCase().includes(kw) ? 0 : 1);
+  const kwMiss = (i: MenuItem) => (kw && nameHas(i.name, kw) ? 0 : 1);
   const value = (a: MenuItem, b: MenuItem) => perServing(a) - perServing(b) || itemRating(r, b) - itemRating(r, a);
   const rated = (a: MenuItem, b: MenuItem) => itemRating(r, b) - itemRating(r, a) || perServing(a) - perServing(b);
   return [...items].sort((a, b) => kwMiss(a) - kwMiss(b) || (ctx.spec.priority === "value" ? value(a, b) : rated(a, b)));
@@ -176,9 +183,12 @@ function candidates(ctx: Ctx, cs: CourseSpec): Assign[] {
       .map((r) => ({ r, i: bestFor(ctx, r, cs, lead) }))
       .filter((x): x is { r: Restaurant; i: MenuItem } => x.i !== null);
     const kw = cs.keyword?.toLowerCase().trim();
-    const kwMiss = (x: { i: MenuItem }) => (kw && x.i.name.toLowerCase().includes(kw) ? 0 : 1);
+    const kwMiss = (x: { i: MenuItem }) => (kw && nameHas(x.i.name, kw) ? 0 : 1);
+    // The primary restaurant also feeds the Jain guests: prefer ones that can.
+    const jainOk = guests(ctx, cs).jain > 0 ? all.filter((x) => bestFor(ctx, x.r, cs, "jain") !== null) : all;
+    const pool = jainOk.length ? jainOk : all;
     // A dish the organiser asked for by name is a must: only restaurants that have it.
-    const scored = kw && all.some((x) => !kwMiss(x)) ? all.filter((x) => !kwMiss(x)) : all;
+    const scored = kw && pool.some((x) => !kwMiss(x)) ? pool.filter((x) => !kwMiss(x)) : pool;
     const byPriority = [...scored].sort(
       (a, b) =>
         kwMiss(a) - kwMiss(b) ||
@@ -187,8 +197,13 @@ function candidates(ctx: Ctx, cs: CourseSpec): Assign[] {
           : itemRating(b.r, b.i) - itemRating(a.r, a.i) || perServing(a.i) - perServing(b.i)),
     );
     const byPrice = [...scored].sort((a, b) => kwMiss(a) - kwMiss(b) || perServing(a.i) - perServing(b.i));
-    // Mostly the priority's favourites, plus the cheapest so a fit is always considered.
-    primaries = [...new Set([...byPriority.slice(0, MAX_PRIMARY - 1), byPrice[0], ...byPriority.slice(MAX_PRIMARY - 1)].filter(Boolean).map((x) => x!.r))].slice(
+    // Restaurants that serve more of the requested courses let courses share a delivery.
+    const covers = (r: Restaurant) => ctx.spec.courses.filter((c) => r.menu.some((i) => i.course === c.course)).length;
+    const byCover = [...scored].sort((a, b) => kwMiss(a) - kwMiss(b) || covers(b.r) - covers(a.r) || itemRating(b.r, b.i) - itemRating(a.r, a.i));
+    const favourites = ctx.spec.priority === "fewest" ? byCover : byPriority;
+    // Mostly the priority's favourites, plus the cheapest so a fit is always considered,
+    // plus the one serving the most courses so few deliveries are possible.
+    primaries = [...new Set([...favourites.slice(0, MAX_PRIMARY - 2), byPrice[0], byCover[0], ...favourites.slice(MAX_PRIMARY - 2)].filter(Boolean).map((x) => x!.r))].slice(
       0,
       MAX_PRIMARY,
     );
@@ -284,7 +299,7 @@ function jainHelper(ctx: Ctx, cs: CourseSpec, used: Set<string>) {
   let all = find(cs);
   if (!all.length) all = find({ ...cs, cuisine: "any", allowed: undefined });
   const kw = cs.keyword?.toLowerCase().trim();
-  const kwHit = (x: { i: MenuItem }) => Number(Boolean(kw && x.i.name.toLowerCase().includes(kw)));
+  const kwHit = (x: { i: MenuItem }) => Number(nameHas(x.i.name, kw));
   // A Jain version of the requested dish first, then the restaurant's own Jain tag.
   const sorter = (a: { r: Restaurant; i: MenuItem }, b: { r: Restaurant; i: MenuItem }) =>
     kwHit(b) - kwHit(a) ||
@@ -625,7 +640,7 @@ function upgrade(ctx: Ctx, start: Solution): Solution {
       // Upgrades keep what the organiser asked for: cuisine and named dish.
       const keeps = (ref: string) => {
         const d = deref(ctx, ref);
-        return Boolean(d && cuisineOk(spec0, d.i) && (!kw || d.i.name.toLowerCase().includes(kw)));
+        return Boolean(d && cuisineOk(spec0, d.i) && (!kw || nameHas(d.i.name, kw)));
       };
       const best = optionsFor(ctx, cur, c.cs.id, 60)
         .filter((o) => !o.current && keeps(o.id) && (o.rating ?? 0) > now && cur.total + o.delta <= ctx.budget)

@@ -14,10 +14,10 @@ export interface Loaded {
 }
 
 /** Restaurants and Instamart near the venue, after the AI menu review. */
-export async function loadMenuData(note: string, avoid: string[] = []): Promise<Loaded> {
+export async function loadMenuData(note: string, avoid: string[] = [], jainGuests = true): Promise<Loaded> {
   const raw = await loadSwiggyData();
   const fullNote = [note, avoid.length ? `Avoid: ${avoid.join(", ")}` : ""].filter(Boolean).join(". ");
-  const review = await reviewMenus(raw.restaurants, fullNote);
+  const review = await reviewMenus(raw.restaurants, fullNote, jainGuests);
   return {
     data: { restaurants: applyReview(raw.restaurants, review), products: raw.supplies },
     review,

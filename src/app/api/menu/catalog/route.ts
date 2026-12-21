@@ -12,6 +12,6 @@ export async function GET() {
 /** Run the AI menu review ahead of time, so the first dish list opens quickly. */
 export async function POST(req: Request) {
   const { note } = (await req.json()) as { note?: string };
-  await loadMenuData(note ?? "");
+  await loadMenuData(note ?? "", [], false);
   return NextResponse.json({ ready: true });
 }

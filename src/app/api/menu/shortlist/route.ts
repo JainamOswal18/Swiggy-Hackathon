@@ -12,7 +12,7 @@ export const maxDuration = 60;
 export async function POST(req: Request) {
   const { event, prefs, course, check } = (await req.json()) as { event: EventInput; prefs: MenuPrefs; course: Course; check?: DishPick[] };
   if (!LIST_COURSES.includes(course)) return NextResponse.json({ error: "Unknown course" }, { status: 400 });
-  const { data } = await loadMenuData(prefs.note, prefs.avoid);
+  const { data } = await loadMenuData(prefs.note, prefs.avoid, event.diet.jain > 0);
   if (check) return NextResponse.json({ gaps: guestGaps(event, prefs, course, check, data), over: picksOver(event, prefs, course, check, data) });
   return NextResponse.json(shortlist(event, prefs, course, data));
 }

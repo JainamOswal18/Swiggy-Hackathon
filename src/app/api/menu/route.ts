@@ -17,7 +17,7 @@ export async function POST(req: Request) {
 
   const note = body.spec?.note ?? body.prefs?.note ?? "";
   const avoid = body.spec?.avoid ?? body.prefs?.avoid ?? [];
-  const loaded = await loadMenuData(note, avoid);
+  const loaded = await loadMenuData(note, avoid, body.event.diet.jain > 0);
   const spec0 = body.spec ?? specFromPrefs(body.prefs!, loaded.data, body.event.diet);
   try {
     const before = body.ops?.length ? solve(body.event, spec0, loaded.data) : null;

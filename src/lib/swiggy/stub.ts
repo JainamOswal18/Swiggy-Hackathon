@@ -58,10 +58,14 @@ function restaurantSummary(r: Restaurant) {
   };
 }
 
-function matches(r: Restaurant, query: string) {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const hay = `${r.name} ${r.cuisine} ${r.menu.map((i) => `${i.name} ${i.description}`).join(" ")}`.toLowerCase();
-  return words.some((w) => hay.includes(w));
+/** Relevance to a search, like Swiggy's: the name or cuisine (2), else a dish name (1), else 0. */
+function relevance(r: Restaurant, query: string) {
+  const q = query.toLowerCase().trim();
+  const words = q.split(/\s+/).filter(Boolean);
+  const head = `${r.name} ${r.cuisine}`.toLowerCase();
+  if (head.includes(q) || words.every((w) => head.includes(w))) return 2;
+  const dishes = r.menu.map((i) => i.name).join(" ").toLowerCase();
+  return dishes.includes(q) ? 1 : 0;
 }
 
 /** Menu in Swiggy's shape. Jain-tagged dishes also sit in a "Related to Jain" section, like the app. */
@@ -159,7 +163,8 @@ export function buildStubServer(server: "food" | "im") {
       "search_restaurants",
       { description: "Search restaurants near an address", inputSchema: { query: z.string(), offset: z.number().optional(), ...location } },
       async ({ query }) => {
-        const hits = RESTAURANTS.filter((r) => matches(r, query));
+        const scored = RESTAURANTS.map((r) => ({ r, score: relevance(r, query) })).filter((x) => x.score > 0);
+        const hits = scored.sort((a, b) => b.score - a.score || b.r.rating - a.r.rating).map((x) => x.r);
         const list = (hits.length ? hits : RESTAURANTS).map(restaurantSummary);
         return reply(
           { restaurants: list, dishes: [], total: list.length, totalRestaurants: list.length, query, hasMore: false, nextOffset: list.length },

@@ -71,13 +71,15 @@ Phone UI (Next.js App Router, React, Tailwind)
 - **The AI never does the maths.** Gemini labels dishes and turns words into a fixed set of edits (*pick this dish*, *change the cuisine*, *add a course*, *save ₹500*…). Code checks every edit against the menu data, then works out each total, fee and budget check, so the menu always adds up. The chat never states a price itself.
 - **Veg and non-veg, sized separately.** In our survey, 47% of students are veg and 46% eat egg or non-veg, so both sides matter. Veg comes from Swiggy's menu tag, never from AI. The solver sizes each dish for the group it feeds (*Veg · 32*, *Non-veg · 28*), never gives a non-veg dish to veg guests, and lets veg dishes cover non-veg guests only when the organiser says so or the budget leaves no choice (the plan says so).
 - **Jain and allergies, when asked.** Jain guests (7% in the survey) are an optional row. A dish counts as Jain when it's in a Jain category or named Jain (*tagged*), or *inferred* when Gemini finds it's made without onion and garlic; inferred dishes need the organiser's tick. Allergies typed in the chat keep matching dishes off the menu.
+- **Swiggy data.** `src/lib/swiggy/swiggy-pune.json` is a one-time, read-only copy of `search_restaurants`, `get_restaurant_menu` and `search_products` results near a Pune address (no carts or orders were touched). Prices, menus and stock change, so it is a snapshot, not live data.
 - **Swiggy MCP.** The sandbox stub (`src/lib/swiggy/stub.ts`) uses the same tool names and response shapes as Swiggy's Food and Instamart MCP servers. Pointing `SWIGGY_MCP_BASE` at Swiggy staging needs no code change; sign-in there uses Swiggy's OAuth (phone + OTP).
 
 ## What is simulated
 
 | Part | In this prototype | In production |
 | --- | --- | --- |
-| Restaurants, menus, orders | Local MCP sandbox with sample Pune restaurants | Swiggy Food and Instamart MCP |
+| Restaurants and menus | Local MCP sandbox serving 12 hand-written sample restaurants plus a read-only snapshot of real Swiggy results: 33 Pune restaurants (786 dishes) and 268 Instamart products, fetched 21 Dec 2026 | Swiggy Food and Instamart MCP, live |
+| Orders, carts, tracking | Sandbox only (`STUB-` order ids, nothing is placed) | Swiggy Food and Instamart MCP |
 | Swiggy Scenes RSVPs | Two sample events | Scenes MCP |
 | Student Rewards sign-up | Name + college email form | Swiggy sign-up with college email check |
 | Payment | None (cash on delivery in the sandbox) | Club account or Swiggy payments |

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { chatEdit } from "@/lib/menu/ai";
 import { diff, loadMenuData, runOps, solve } from "@/lib/menu/server";
-import { applyEdit, courseOptions, resolveCheaper } from "@/lib/menu/solver";
+import { applyEdit, courseOptions, nameHas, resolveCheaper } from "@/lib/menu/solver";
 import type { EventInput, MenuSpec, Suggestion } from "@/lib/types";
 
 export const maxDuration = 60;
@@ -17,7 +17,7 @@ export async function POST(req: Request) {
     history?: { role: "user" | "assistant"; text: string }[];
   };
   if (!message?.trim()) return NextResponse.json({ error: "Empty message" }, { status: 400 });
-  const loaded = await loadMenuData(spec.note, spec.avoid);
+  const loaded = await loadMenuData(spec.note, spec.avoid, event.diet.jain > 0);
   const before = solve(event, spec, loaded.data);
   const options = Object.fromEntries((before.plan.courses ?? []).map((c) => [c.id, courseOptions(event, spec, loaded.data, c.id).slice(0, 10)]));
   const ai = await chatEdit(event, before, options, loaded.data.restaurants, message.trim().slice(0, 500), history ?? []);
@@ -35,7 +35,7 @@ export async function POST(req: Request) {
       ai.ops.push({ op: "cheaper", amount: asked - saved });
     }
   }
-  const reloaded = spec2.avoid.length !== spec.avoid.length ? await loadMenuData(spec2.note, spec2.avoid) : loaded;
+  const reloaded = spec2.avoid.length !== spec.avoid.length ? await loadMenuData(spec2.note, spec2.avoid, ev2.diet.jain > 0) : loaded;
   const after = solve(ev2, spec2, reloaded.data);
   const changes = diff(before.plan, after.plan);
   // Not enough saved without touching the organiser's own dishes: ask before replacing any.
@@ -52,6 +52,14 @@ export async function POST(req: Request) {
         ask = { label: more.ops.length > 1 ? `Yes, make ${more.ops.length} changes` : "Yes, change it", saves, ops: more.ops, details: more.labels };
         ai.reply = `${changes.length ? "I've changed the dishes you left to Swiggy. Saving more" : "Saving that"} means replacing something you picked. Is this OK?`;
       } else if (!changes.length) ai.reply = "I couldn't find a cheaper option without dropping a course.";
+    }
+  }
+  // Never claim a dish that didn't make it: say what was added instead.
+  for (const o of ai.ops) {
+    if (o.op !== "add_course" || !o.keyword) continue;
+    const added = (after.plan.courses ?? []).filter((c) => c.course === o.course).flatMap((c) => c.lines.map((l) => l.name));
+    if (added.length && !added.some((n) => nameHas(n, o.keyword))) {
+      ai.reply = `No restaurant near the venue has ${o.keyword}, so I added ${added.join(" and ")} instead.`;
     }
   }
   const delta = after.plan.total - before.plan.total;

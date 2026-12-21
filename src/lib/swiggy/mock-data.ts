@@ -1,12 +1,14 @@
 import type { Product, Restaurant } from "../types";
 import { DISH_PHOTO } from "./dish-photos";
+import PUNE from "./swiggy-pune.json";
 
 /**
- * Sample data used until the Swiggy Food and Instamart MCP servers are
- * connected. Restaurant names are made up. Prices are typical for a
- * Pune campus area.
+ * Data the sandbox stand-in serves until the Swiggy Food and Instamart MCP
+ * servers are connected: hand-written samples (made-up names, typical Pune
+ * campus prices) plus a read-only snapshot of real Swiggy results.
  */
-export const RESTAURANTS: Restaurant[] = [
+/** Hand-written sample restaurants (the first stand-in data, with local dish photos). */
+const SAMPLE_RESTAURANTS: Restaurant[] = [
   {
     id: "r-shree-jain",
     name: "Shree Jain Bhojnalaya",
@@ -349,7 +351,14 @@ export const RESTAURANTS: Restaurant[] = [
   },
 ];
 
-for (const r of RESTAURANTS) for (const i of r.menu) i.imageUrl = DISH_PHOTO[i.id];
+for (const r of SAMPLE_RESTAURANTS) for (const i of r.menu) i.imageUrl = DISH_PHOTO[i.id];
+
+/**
+ * Restaurants the sandbox serves: the samples above, then a read-only
+ * snapshot of real Swiggy search and menu results near a Pune address
+ * (swiggy-pune.json, 21 Dec 2026; see its "source" field).
+ */
+export const RESTAURANTS: Restaurant[] = [...SAMPLE_RESTAURANTS, ...(PUNE.restaurants as Restaurant[])];
 
 export const SUPPLIES: Product[] = [
   { id: "p-plates", name: "Paper plates, 11 inch", packLabel: "Pack of 25", price: 79, unitsPerPack: 25, perPerson: 1, emoji: "🍽️", category: "supply" },
@@ -390,4 +399,4 @@ export const INSTAMART_EXTRAS: Product[] = [
   { id: "p-sanitizer", name: "Hand sanitizer, 500 ml", packLabel: "500 ml", price: 175, unitsPerPack: 1, perPerson: 0, emoji: "🧴", category: "other", qtyDesc: "500 ml" },
 ];
 
-export const INSTAMART_CATALOG: Product[] = [...SUPPLIES, ...INSTAMART_EXTRAS];
+export const INSTAMART_CATALOG: Product[] = [...SUPPLIES, ...INSTAMART_EXTRAS, ...(PUNE.products as Product[])];
