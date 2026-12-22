@@ -227,8 +227,10 @@ export function guestGaps(event: EventInput, prefs: MenuPrefs, course: Course, p
       }
       if (!offer || o.over < offer.over) offer = o;
     }
-    // Veg dishes still feed non-veg guests, so without an alternative in budget there's nothing to ask.
-    if (group === "nonveg" && (!offer || offer.over > 0)) return [];
+    // Veg dishes still feed non-veg guests, so without an alternative in budget there's nothing to ask,
+    // unless the organiser asked for chicken or egg: then offer it with what it costs over budget.
+    const asked = prefs.nonvegPref === "chicken" || prefs.nonvegPref === "egg";
+    if (group === "nonveg" && (!offer || (offer.over > 0 && !asked))) return [];
     const who = `${diet[group]} ${group === "jain" ? "Jain" : GROUP_LABEL[group].toLowerCase()} guest${diet[group] === 1 ? "" : "s"}`;
     const cost = offer ? ` (${offer.restaurantName}, ₹${offer.perHead} a person${offer.over ? `, ₹${offer.over} over budget` : ""})` : "";
     const text =

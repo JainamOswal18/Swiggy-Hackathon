@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Bubble, Typing } from "@/components/chat";
 import { Stepper } from "@/components/stepper";
 import { Sheet } from "@/components/sheet";
-import { DietMark, DishPhoto, DishTile, inr, Screen, StarBadge, TopBar } from "@/components/ui";
+import { DietMark, DishPhoto, DishTile, inr, Screen, StarBadge, TopBar, niceDate } from "@/components/ui";
 import { DEFAULT_EVENT, loadEvent, loadMenu, saveEvent, saveMenu, savePlan, type ChatMessage } from "@/lib/event-store";
 import { COURSE_EMOJI, COURSE_LABEL, CUISINE_LABEL } from "@/lib/menu/classify";
 import {
@@ -149,7 +149,7 @@ export default function MenuBuilder() {
     <>
       <TopBar
         title={ev.name}
-        subtitle={`${ev.clubName} · ${ev.date} · food by ${ev.time}`}
+        subtitle={`${ev.clubName} · ${niceDate(ev.date)} · food by ${ev.time}`}
         back="/clubs/menu"
         right={
           <Link href="/clubs/menu" className="rounded-full bg-[#f2f2f7] px-3 py-1.5 text-[12px] font-bold text-ink-2">

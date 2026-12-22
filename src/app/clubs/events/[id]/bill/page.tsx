@@ -1,7 +1,8 @@
 "use client";
 
 import { use, useEffect, useState } from "react";
-import { inr, Screen, TopBar } from "@/components/ui";
+import { inr, Screen, TopBar, niceDate } from "@/components/ui";
+import { EventNotFound } from "@/components/event-not-found";
 import { REIMBURSE_STEPS, reimburseStep } from "@/lib/reimbursement";
 import type { Plan } from "@/lib/types";
 import { instamartLabel } from "@/lib/planner";
@@ -20,19 +21,24 @@ interface EventData {
 export default function BillPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const [ev, setEv] = useState<EventData | null>(null);
+  const [missing, setMissing] = useState(false);
   const [to, setTo] = useState("faculty.coordinator@college.edu");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    fetch(`/api/events/${id}`).then((r) => r.json()).then(setEv);
+    fetch(`/api/events/${id}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => (d?.event ? setEv(d) : setMissing(true)))
+      .catch(() => setMissing(true));
   }, [id]);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
 
+  if (missing) return <EventNotFound />;
   if (!ev) return null;
   const { plan } = ev;
   const ids = new Map(ev.orders.map((o) => [o.name, o.orderId]));
@@ -61,7 +67,7 @@ export default function BillPage({ params }: { params: Promise<{ id: string }> }
             {ev.event.name} · {ev.event.headcount} people
           </div>
           <div className="text-xs text-ink-3">
-            {ev.event.date} · {ev.event.venue}
+            {niceDate(ev.event.date)} · {ev.event.venue}
           </div>
 
           <ul className="mt-3 divide-y divide-dashed divide-line">

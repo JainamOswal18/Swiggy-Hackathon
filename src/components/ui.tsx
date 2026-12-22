@@ -222,3 +222,10 @@ export function DishTile({ emoji, hue, imageUrl, className = "" }: { emoji: stri
   );
 }
 
+/** "2026-12-22" → "22 Dec 2026" (dates are stored as the form's yyyy-mm-dd). */
+export function niceDate(d: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
+  if (!m) return d;
+  const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m[2]) - 1];
+  return mon ? `${Number(m[3])} ${mon} ${m[1]}` : d;
+}

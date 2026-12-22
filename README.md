@@ -78,7 +78,7 @@ Phone UI (Next.js App Router, React, Tailwind)
 
 | Part | In this prototype | In production |
 | --- | --- | --- |
-| Restaurants and menus | Local MCP sandbox serving 12 hand-written sample restaurants plus a read-only snapshot of real Swiggy results: 33 Pune restaurants (786 dishes) and 268 Instamart products, fetched 21 Dec 2026 | Swiggy Food and Instamart MCP, live |
+| Restaurants and menus | Local MCP sandbox serving 12 hand-written sample restaurants plus a read-only snapshot of real Swiggy results: 33 Pune restaurants (754 dishes) and 268 Instamart products, fetched 21 Dec 2026 | Swiggy Food and Instamart MCP, live |
 | Orders, carts, tracking | Sandbox only (`STUB-` order ids, nothing is placed) | Swiggy Food and Instamart MCP |
 | Swiggy Scenes RSVPs | Two sample events | Scenes MCP |
 | Student Rewards sign-up | Name + college email form | Swiggy sign-up with college email check |

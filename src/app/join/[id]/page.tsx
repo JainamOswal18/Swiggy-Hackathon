@@ -11,9 +11,13 @@ export default function Join({ params }: { params: Promise<{ id: string }> }) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"form" | "sending" | "added" | "already" | "error">("form");
   const [msg, setMsg] = useState("");
+  const [missing, setMissing] = useState(false);
 
   useEffect(() => {
-    fetch(`/api/events/${id}`).then((r) => (r.ok ? r.json() : null)).then(setEv);
+    fetch(`/api/events/${id}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => (d?.event ? setEv(d) : setMissing(true)))
+      .catch(() => setMissing(true));
   }, [id]);
 
   async function submit(e: React.FormEvent) {
@@ -39,7 +43,9 @@ export default function Join({ params }: { params: Promise<{ id: string }> }) {
       </p>
 
       <div className="mt-6 rounded-3xl bg-white p-5 text-ink">
-        {state === "added" || state === "already" ? (
+        {missing ? (
+          <p className="py-4 text-center text-[15px] text-ink-2">This QR link isn&apos;t valid. Ask the organiser to show the event QR again.</p>
+        ) : state === "added" || state === "already" ? (
           <div className="py-4 text-center">
             <div className="text-5xl">{state === "added" ? "🎉" : "👋"}</div>
             <div className="mt-3 text-xl font-extrabold">{state === "added" ? "You're in!" : "You're already a member"}</div>

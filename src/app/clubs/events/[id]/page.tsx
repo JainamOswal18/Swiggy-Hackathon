@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { use, useCallback, useEffect, useState } from "react";
-import { inr, Screen, TopBar } from "@/components/ui";
+import { inr, Screen, TopBar, niceDate } from "@/components/ui";
+import { EventNotFound } from "@/components/event-not-found";
 
 interface EventData {
   id: string;
@@ -36,12 +37,16 @@ const LABEL: Record<string, string> = {
 export default function EventPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const [ev, setEv] = useState<EventData | null>(null);
+  const [missing, setMissing] = useState(false);
   const [statuses, setStatuses] = useState<Status[]>([]);
   const [signups, setSignups] = useState<Signups | null>(null);
   const [adding, setAdding] = useState(false);
 
   useEffect(() => {
-    fetch(`/api/events/${id}`).then((r) => r.json()).then(setEv);
+    fetch(`/api/events/${id}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => (d?.event ? setEv(d) : setMissing(true)))
+      .catch(() => setMissing(true));
   }, [id]);
 
   // Order tracking: every 10 s, as Swiggy's docs ask.
@@ -60,12 +65,13 @@ export default function EventPage({ params }: { params: Promise<{ id: string }> 
     return () => clearInterval(t);
   }, [loadSignups]);
 
+  if (missing) return <EventNotFound />;
   if (!ev) return null;
   const joinUrl = typeof window !== "undefined" ? `${window.location.origin}/join/${id}` : "";
 
   return (
     <>
-      <TopBar title={ev.event.name} subtitle={`${ev.event.clubName} · ${ev.event.date} · ${ev.event.venue}`} back="/clubs" />
+      <TopBar title={ev.event.name} subtitle={`${ev.event.clubName} · ${niceDate(ev.event.date)} · ${ev.event.venue}`} back="/clubs" />
       <Screen className="bg-[#f2f2f7] pb-6">
         <section className="mx-3 mt-3 rounded-3xl bg-white p-4">
           <div className="flex items-baseline justify-between">
@@ -122,6 +128,7 @@ export default function EventPage({ params }: { params: Promise<{ id: string }> 
             <a href={joinUrl} target="_blank" className="flex-1 rounded-xl bg-[#f2f2f7] py-2 text-center text-[13px] font-bold">
               Open attendee page
             </a>
+            {process.env.NODE_ENV !== "production" && (
             <button
               disabled={adding}
               onClick={async () => {
@@ -134,6 +141,7 @@ export default function EventPage({ params }: { params: Promise<{ id: string }> 
             >
               Demo: 5 scans
             </button>
+            )}
           </div>
         </section>
 

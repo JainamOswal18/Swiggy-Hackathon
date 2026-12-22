@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { BottomNav, inr, Screen } from "@/components/ui";
+import { BottomNav, inr, Screen, niceDate } from "@/components/ui";
 
 interface ClubData {
   club: { name: string; credit: number; earned: number };
@@ -44,7 +44,7 @@ export default function ClubHome() {
                     <span className="text-[15px] font-extrabold">{inr(e.paid)}</span>
                   </div>
                   <div className="text-xs text-ink-3">
-                    {e.date} · {e.headcount} people · {e.orders} orders · {e.signups} sign-ups
+                    {niceDate(e.date)} · {e.headcount} people · {e.orders} orders · {e.signups} sign-up{e.signups === 1 ? "" : "s"}
                     {e.creditUsed > 0 && ` · ${inr(e.creditUsed)} credit used`}
                   </div>
                 </Link>

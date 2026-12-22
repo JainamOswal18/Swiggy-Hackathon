@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DishTile, inr, Screen, TopBar } from "@/components/ui";
 import { DEFAULT_EVENT, loadEvent, loadPlan } from "@/lib/event-store";
 import type { EventInput, Plan } from "@/lib/types";
@@ -15,6 +15,8 @@ export default function Checkout() {
   const [credit, setCredit] = useState<{ balance: number; cap: number } | null>(null);
   const [useCredit, setUseCredit] = useState(true);
   const [placing, setPlacing] = useState(false);
+  // A second tap before React re-renders must not place the orders twice.
+  const placingRef = useRef(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -54,6 +56,8 @@ export default function Checkout() {
   ];
 
   async function place() {
+    if (placingRef.current) return;
+    placingRef.current = true;
     setPlacing(true);
     setError("");
     try {
@@ -63,6 +67,7 @@ export default function Checkout() {
       router.push(`/clubs/events/${data.event.id}`);
     } catch (e) {
       setError(String(e instanceof Error ? e.message : e));
+      placingRef.current = false;
       setPlacing(false);
     }
   }

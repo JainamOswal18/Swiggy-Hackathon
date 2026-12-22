@@ -1112,7 +1112,9 @@ function savings(ctx: Ctx, sol: Solution, every = false, keepChosen = false): Mo
   const out: Move[] = [];
   for (const c of sol.courses) {
     const spec0 = ctx.spec.courses.find((x) => x.id === c.cs.id) ?? c.cs;
-    if (keepChosen && spec0.chosen) continue;
+    // Instamart drinks the organiser changed by hand count as their own pick too.
+    const imEdited = spec0.source === "instamart" && spec0.course === "drink" && Boolean(Object.keys(ctx.spec.instamart?.replace ?? {}).length || Object.keys(ctx.spec.instamart?.qty ?? {}).length);
+    if (keepChosen && (spec0.chosen || imEdited)) continue;
     const instead = spec0.chosen && c.lines.length ? ` instead of ${c.lines[0].name}` : "";
     const cheaper = optionsFor(ctx, sol, c.cs.id, 60).filter((o) => !o.current && o.delta < 0);
     const sameCuisine = (o: CourseOption) => {
